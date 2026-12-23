@@ -70,7 +70,7 @@ pub fn load(file: &Path) -> io::Result<State> {
     match fs::read(file) {
         Ok(data) => Ok(State(serde_json::from_slice(&data).unwrap_or_else(|e| {
             // Keep the damaged file: the next save would replace it.
-            eprintln!("folha: {} está danificado ({e}), guardei como .bad", file.display());
+            eprintln!("folha: {} is damaged ({e}), kept as .bad", file.display());
             let _ = fs::rename(file, file.with_extension("json.bad"));
             json!({})
         }))),

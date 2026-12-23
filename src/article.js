@@ -38,7 +38,7 @@
   for (const frame of copy.querySelectorAll("iframe[src]")) {
     const link = copy.createElement("a");
     link.href = frame.src;
-    link.textContent = `[${frame.title || "conteúdo interativo"}]`;
+    link.textContent = `[${frame.title || "interactive content"}]`;
     frame.replaceWith(link);
   }
   const found = new Readability(copy).parse();

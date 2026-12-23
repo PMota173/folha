@@ -1,6 +1,6 @@
 use gtk4::{self as gtk, prelude::*};
 
-use crate::{panel::{header, label}, state::{Highlight, Summary}};
+use crate::{panel::{header, label, named}, state::{Highlight, Summary}};
 
 /// Quotes shown next to the summary; more would push the fields off the screen.
 const QUOTES: usize = 4;
@@ -25,20 +25,20 @@ impl Form {
         let quotes = gtk::Label::builder().xalign(0.0).wrap(true).css_classes(["quotes"]).build();
         body.append(&chapter);
         body.append(&quotes);
-        let fields = ["Ideia", "Trade-off", "Onde já vi isso"].map(|name| {
+        let fields = ["Idea", "Trade-off", "Where I've seen it"].map(|name| {
             let field = gtk::TextView::builder()
                 .wrap_mode(gtk::WrapMode::WordChar)
                 .accepts_tab(false)
                 .height_request(64)
                 .build();
-            body.append(&label(name, "field"));
+            body.append(&named(name, "field"));
             body.append(&field);
             field
         });
         let scroll = gtk::ScrolledWindow::builder().child(&body).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
-        widget.append(&header("Resumo").0);
+        widget.append(&header("Summary").0);
         widget.append(&scroll);
-        widget.append(&label("enter vai ao próximo e, no último, guarda · esc pula", "status"));
+        widget.append(&named("enter goes to the next one and saves on the last · esc skips", "status"));
         Form { widget, chapter, quotes, fields }
     }
 

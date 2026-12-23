@@ -7,35 +7,26 @@ window {
 
 button, list, row { all: unset; }
 
-.screen { padding: 28px 40px 0; }
+.screen { padding: 26px 44px 0; }
 .panel, .sheet { background: var(--bg); }
 .dim { opacity: .65; }
-row:focus .dim, button:focus .item + .dim { opacity: 1; }
+row:focus .dim, button:focus .dim { opacity: 1; }
 .title { font-weight: bold; }
 .empty { padding: 24px 12px; }
 
-.header { border-bottom: 2px solid var(--fg); padding: 0 12px 10px; margin-bottom: 16px; }
-.name { font-weight: bold; font-size: 1.4em; }
-.stripes { min-height: 13px; margin: 0 14px; background: repeating-linear-gradient(to bottom, var(--fg) 0 1px, transparent 1px 4px); }
-
+.header { padding: 4px 0 14px; }
+.header .name { font-weight: bold; font-size: 1.9em; }
 .status { padding: 8px 16px; }
-.screen > .status, .sheet > .status { border-top: 1px solid var(--fg); padding: 10px 12px; margin-top: 12px; }
-
-.covers { padding: 12px; }
-.cover { outline: 1px solid var(--fg); box-shadow: 5px 5px 0 1px color-mix(in srgb, var(--fg) 35%, transparent); margin-bottom: 14px; }
-.plain-cover { padding: 12px; }
-.covers button:hover .cover { outline-width: 2px; }
-.covers button:focus .cover { outline-width: 3px; box-shadow: 6px 6px 0 3px var(--fg); }
-.covers button:focus .title { background: var(--fg); color: var(--bg); }
+.screen > .status, .sheet > .status { padding: 12px 0 16px; opacity: .65; }
+.reading { padding: 8px 24px 14px; }
 
 progressbar, progressbar trough, progressbar progress { all: unset; min-height: 7px; min-width: 0; }
 progressbar trough { background: repeating-linear-gradient(to right, color-mix(in srgb, var(--fg) 20%, transparent) 0 4px, transparent 4px 6px); }
 progressbar progress { background: repeating-linear-gradient(to right, var(--fg) 0 4px, transparent 4px 6px); }
 
-.menu { margin-top: 16px; }
-.menu button, row { padding: 9px 12px; border-bottom: 1px dotted color-mix(in srgb, var(--fg) 45%, transparent); }
-.menu button:hover, row:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
-.menu button:focus, row:focus { background: var(--fg); color: var(--bg); }
+row { padding: 10px 12px; border-bottom: 1px dotted color-mix(in srgb, var(--fg) 45%, transparent); }
+row:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+row:focus { background: var(--fg); color: var(--bg); }
 
 .section { font-weight: bold; padding: 18px 12px 6px; }
 
@@ -56,10 +47,34 @@ textview:focus-within { border-color: var(--fg); }
 .field { padding: 16px 12px 6px; }
 .quotes { padding: 4px 12px 8px; opacity: .8; }
 
-.trail { margin-top: 8px; }
-.trail button { padding: 7px 12px; }
-.trail button:hover, .again:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
-.trail button:focus, .again:focus { background: var(--fg); color: var(--bg); }
-.trail button:disabled { opacity: .55; }
-.again { padding: 10px 12px; margin-top: 10px; border-top: 1px dotted var(--fg); border-bottom: 1px dotted var(--fg); }
 .poster { padding: 20px; }
+
+.home .top { padding: 26px 44px 6px; }
+.home .top .name { font-weight: bold; font-size: 1.35em; }
+.volumes { padding: 0 44px; }
+.volume { margin-right: 4px; }
+.articles { padding: 0 14px 0 16px; }
+.articles .volume { margin-right: 3px; }
+.holder { margin-left: 36px; }
+
+.about { padding: 16px 44px 0; }
+.big { font-weight: bold; font-size: 1.9em; }
+.side { font-weight: bold; font-size: 1.35em; }
+.second { padding: 2px 0 12px; }
+.quote { font-size: 1.1em; }
+
+.drawers { padding: 12px 44px 0; }
+.drawer { border: 2px solid var(--fg); padding: 9px; }
+.narrow .drawer { padding: 7px; }
+.narrow .tag { padding: 8px 6px 6px; }
+.narrow .big { font-size: 1.55em; }
+.narrow .side { font-size: 1.15em; }
+.tag { border: 1px solid var(--fg); padding: 8px 8px 6px; }
+.tag .title { font-size: .94em; }
+.tag .dim { font-size: .87em; }
+.knob { min-width: 50px; min-height: 17px; margin-top: 11px; background: var(--fg); border-radius: 3px 3px 25px 25px; }
+.drawer:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.drawer:focus { background: var(--fg); color: var(--bg); box-shadow: 6px 6px 0 color-mix(in srgb, var(--fg) 45%, transparent); }
+.drawer:focus .tag { border-color: var(--bg); }
+.drawer:focus .knob { background: var(--bg); }
+.hint { padding: 12px 44px 14px; opacity: .65; }

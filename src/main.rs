@@ -1,3 +1,5 @@
+#[macro_use]
+mod lang;
 mod app;
 mod article;
 mod assistant;
@@ -5,17 +7,22 @@ mod dictionary;
 mod dither;
 mod epub;
 mod form;
+mod home;
 mod library;
 mod log;
 mod markdown;
 mod panel;
+mod pen;
 mod poster;
 mod reader;
 mod report;
+mod ruler;
 mod settings;
+mod shelf;
 mod state;
 mod stats;
 mod theme;
+mod time;
 mod vault;
 
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
@@ -29,6 +36,7 @@ const APP_ID: &str = "dev.pmota.folha";
 /// Colors the window now and again whenever the Omarchy theme changes.
 fn follow_theme(gtk_app: &gtk::Application, current: Rc<RefCell<Option<Rc<App>>>>) {
     let provider = gtk::CssProvider::new();
+    pen::set_theme(&Theme::load());
     provider.load_from_string(&Theme::load().window_css());
     // Above the user's gtk.css, where Omarchy asks for a blur that terminals don't have.
     if let Some(display) = gdk::Display::default() {
@@ -47,6 +55,7 @@ fn follow_theme(gtk_app: &gtk::Application, current: Rc<RefCell<Option<Rc<App>>>
         let (pending, current, provider) = (pending.clone(), current.clone(), provider.clone());
         glib::timeout_add_local_once(Duration::from_millis(200), move || {
             pending.set(false);
+            pen::set_theme(&Theme::load());
             provider.load_from_string(&Theme::load().window_css());
             if let Some(app) = &*current.borrow() {
                 app.theme_changed();

@@ -4,6 +4,8 @@ use gtk4::glib;
 use roxmltree::{Document, ParsingOptions};
 use zip::ZipArchive;
 
+use crate::lang::tr;
+
 type Result<T> = std::result::Result<T, String>;
 
 /// No real book has a single file this big; a zip bomb does.
@@ -95,8 +97,8 @@ fn resolve(base: &str, href: &str) -> String {
 
 impl Epub {
     pub fn open(path: &Path) -> Result<Self> {
-        let file = File::open(path).map_err(|e| format!("não consegui abrir o arquivo: {e}"))?;
-        let zip = ZipArchive::new(file).map_err(|e| format!("não é um EPUB válido: {e}"))?;
+        let file = File::open(path).map_err(|e| t!("I couldn't open the file: {}", e))?;
+        let zip = ZipArchive::new(file).map_err(|e| t!("not a valid EPUB: {}", e))?;
         let mut book = Epub {
             zip,
             mimes: HashMap::new(),
@@ -111,15 +113,15 @@ impl Epub {
         };
 
         let container = book.text("META-INF/container.xml")?;
-        let container = parse(&container).map_err(|e| format!("container.xml inválido: {e}"))?;
+        let container = parse(&container).map_err(|e| t!("{} is invalid: {}", "container.xml", e))?;
         let opf_path = container
             .descendants()
             .find(|n| n.tag_name().name() == "rootfile")
             .and_then(|n| n.attribute("full-path"))
-            .ok_or("container.xml não aponta para o livro")?;
+            .ok_or(tr("container.xml doesn't point to the book"))?;
 
         let opf = book.text(opf_path)?;
-        let opf = parse(&opf).map_err(|e| format!("{opf_path} inválido: {e}"))?;
+        let opf = parse(&opf).map_err(|e| t!("{} is invalid: {}", opf_path, e))?;
         let field = |name: &str| {
             opf.descendants()
                 .find(|n| n.tag_name().name() == name)
@@ -169,10 +171,10 @@ impl Epub {
             book.sizes.push(size);
         }
         if book.spine.is_empty() {
-            return Err("o livro não tem nenhum capítulo".into());
+            return Err(tr("the book has no chapters").into());
         }
         if book.has_drm() {
-            return Err("este livro tem DRM e não pode ser aberto".into());
+            return Err(tr("this book has DRM and can't be opened").into());
         }
         Ok(book)
     }
@@ -188,14 +190,14 @@ impl Epub {
     }
 
     fn bytes(&mut self, path: &str) -> Result<Vec<u8>> {
-        let entry = self.zip.by_name(path).map_err(|_| format!("falta {path} no livro"))?;
+        let entry = self.zip.by_name(path).map_err(|_| t!("{} is missing from the book", path))?;
         let mut data = vec![];
         entry
             .take(MAX_ENTRY + 1)
             .read_to_end(&mut data)
-            .map_err(|e| format!("{path} está corrompido: {e}"))?;
+            .map_err(|e| t!("{} is damaged: {}", path, e))?;
         if data.len() as u64 > MAX_ENTRY {
-            return Err(format!("{path} é grande demais"));
+            return Err(t!("{} is too big", path));
         }
         Ok(data)
     }
@@ -224,6 +226,14 @@ impl Epub {
             mime = "text/html".into();
         }
         Ok((data, mime))
+    }
+
+    /// Words in a chapter, and where its figures are, from 0 to 1.
+    pub fn survey(&mut self, chapter: usize) -> (usize, Vec<f64>) {
+        let path = self.spine[chapter].clone();
+        let xml = self.text(&path).unwrap_or_default();
+        let figures = xml.match_indices("<img").chain(xml.match_indices("<image"));
+        (count_words(&xml), figures.map(|(at, _)| at as f64 / xml.len() as f64).collect())
     }
 
     pub fn words(&mut self, chapter: usize) -> usize {

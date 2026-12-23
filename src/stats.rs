@@ -130,6 +130,31 @@ impl Period {
     }
 }
 
+/// When each session started and how long was really read in it.
+pub fn sessions(readings: &[Reading]) -> Vec<(f64, f64)> {
+    let mut sessions: Vec<(f64, f64)> = vec![];
+    let mut last = f64::NEG_INFINITY;
+    for reading in readings.iter().filter(|r| r.seconds > 0.0) {
+        match sessions.last_mut().filter(|_| reading.started - last <= PAUSE) {
+            Some((_, seconds)) => *seconds += reading.seconds,
+            None => sessions.push((reading.started, reading.seconds)),
+        }
+        last = reading.at as f64;
+    }
+    sessions
+}
+
+/// The pace of each day with enough pages to tell.
+pub fn daily_paces(readings: &[Reading]) -> Vec<f64> {
+    let mut days: BTreeMap<(i32, i32), Vec<f64>> = BTreeMap::new();
+    for reading in readings {
+        if let (Some(pace), Ok(day)) = (reading.pace, glib::DateTime::from_unix_local(reading.at as i64)) {
+            days.entry((day.year(), day.day_of_year())).or_default().push(pace);
+        }
+    }
+    days.into_values().filter(|paces| paces.len() >= 3).filter_map(median).collect()
+}
+
 #[derive(Default, Debug)]
 pub struct Book {
     pub key: String,
@@ -229,6 +254,10 @@ mod tests {
         assert_eq!((totals.pages, totals.books.len(), totals.books[0].title.as_str()), (11, 2, "a"));
         assert!(totals.books[0].finished);
         assert_eq!(totals.sessions, 3);
+        let sessions = sessions(&readings);
+        assert_eq!(sessions.len(), 3);
+        assert!((sessions.iter().map(|(_, seconds)| seconds).sum::<f64>() - totals.seconds).abs() < 0.01);
+        assert_eq!(daily_paces(&readings).len(), 1);
         assert!((totals.hours.iter().sum::<f64>() - totals.seconds).abs() < 0.01);
         assert_eq!(super::pace(&readings[..3], None), None);
     }

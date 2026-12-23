@@ -2,7 +2,7 @@ use std::{fs, path::{Path, PathBuf}};
 
 use gtk4::glib;
 
-use crate::{epub::Epub, state::State};
+use crate::{lang::tr, epub::Epub, state::State};
 
 /// Deep enough for any shelf, and it stops links that point back up.
 const MAX_DEPTH: usize = 6;
@@ -19,6 +19,8 @@ pub struct Entry {
     /// Missing if the book was never opened.
     pub percent: Option<f64>,
     pub at: u64,
+    /// Bytes of text, to tell long books from short ones.
+    pub size: u64,
     /// Why the book can't be read, if it can't.
     pub error: Option<String>,
 }
@@ -46,16 +48,16 @@ fn entry(root: &Path, path: PathBuf, state: &State) -> Entry {
     let shelf = path
         .parent()
         .and_then(|dir| dir.strip_prefix(root).ok())
-        .map_or_else(|| "fora de ~/Books".into(), |dir| dir.to_string_lossy().into_owned());
+        .map_or_else(|| tr("outside ~/Books").into(), |dir| dir.to_string_lossy().into_owned());
     match Epub::open(&path) {
         Ok(book) => {
             let position = state.position(&book.key);
-            let Epub { key, title, author, .. } = book;
-            Entry { path, key, shelf, title, author, percent: position.percent, at: position.at, error: None }
+            let Epub { key, title, author, sizes, .. } = book;
+            Entry { path, key, shelf, title, author, percent: position.percent, at: position.at, size: sizes.iter().sum(), error: None }
         }
         Err(e) => {
             let title = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            Entry { path, key: String::new(), shelf, title, author: String::new(), percent: None, at: 0, error: Some(e) }
+            Entry { path, key: String::new(), shelf, title, author: String::new(), percent: None, at: 0, size: 0, error: Some(e) }
         }
     }
 }
@@ -72,10 +74,9 @@ pub fn scan(root: &Path, state: &State) -> Vec<Entry> {
 }
 
 /// Books for the home screen: the last ones read, then those never opened.
-pub fn recent(entries: &[Entry], limit: usize) -> Vec<Entry> {
+pub fn recent(entries: &[Entry]) -> Vec<Entry> {
     let mut books: Vec<_> = entries.iter().filter(|e| e.error.is_none()).cloned().collect();
     books.sort_by_key(|e| (e.percent.is_none(), std::cmp::Reverse(e.at)));
-    books.truncate(limit);
     books
 }
 
@@ -99,10 +100,10 @@ mod tests {
 
         let entries = scan(&root, &state::load(&file).unwrap());
         let seen: Vec<_> = entries.iter().map(|e| (e.shelf.as_str(), e.title.as_str())).collect();
-        assert_eq!(seen, [("", "ruim.epub"), ("fora de ~/Books", "Livro"), ("redes/tcp", "Livro")]);
+        assert_eq!(seen, [("", "ruim.epub"), ("outside ~/Books", "Livro"), ("redes/tcp", "Livro")]);
         assert!(entries[0].error.is_some());
         assert_eq!(entries[2].percent, Some(30.0));
-        assert_eq!(recent(&entries, 8).len(), 2);
+        assert_eq!(recent(&entries).len(), 2);
         fs::remove_dir_all(root).unwrap();
         fs::remove_file(book).unwrap();
     }
@@ -111,10 +112,10 @@ mod tests {
     fn recent_puts_the_last_read_first_and_new_books_last() {
         let book = |title: &str, percent, at| Entry {
             path: PathBuf::new(), key: String::new(), shelf: String::new(), title: title.into(), author: String::new(),
-            percent, at, error: None,
+            percent, at, size: 0, error: None,
         };
         let books = [book("novo", None, 0), book("antigo", Some(1.0), 10), book("atual", Some(5.0), 20)];
-        let titles: Vec<_> = recent(&books, 8).into_iter().map(|e| e.title).collect();
+        let titles: Vec<_> = recent(&books).into_iter().map(|e| e.title).collect();
         assert_eq!(titles, ["atual", "antigo", "novo"]);
     }
 }

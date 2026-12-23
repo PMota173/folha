@@ -13,7 +13,7 @@ use serde_json::Value;
 use webkit6::{NetworkSession, WebView, prelude::*};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-use crate::{epub::Epub, library, reader};
+use crate::{lang::tr, epub::Epub, library, reader};
 
 pub const SHELF: &str = "Artigos";
 /// Some pages never stop loading; by then the text is there.
@@ -37,7 +37,7 @@ pub fn address(text: &str) -> Option<String> {
 pub async fn save(url: &str) -> Result<(PathBuf, usize)> {
     let article = extract(url).await?;
     gio::spawn_blocking(move || {
-        let folder = glib::mkdtemp(std::env::temp_dir().join("folha-XXXXXX")).ok_or("não consegui criar uma pasta temporária")?;
+        let folder = glib::mkdtemp(std::env::temp_dir().join("folha-XXXXXX")).ok_or(tr("I couldn't create a temporary folder"))?;
         let images = download(&article, &folder);
         fs::remove_dir_all(&folder).ok();
         let shelf = library::folder().join(SHELF);
@@ -45,7 +45,7 @@ pub async fn save(url: &str) -> Result<(PathBuf, usize)> {
         Ok((write(&article, &images, &shelf)?, missing))
     })
     .await
-    .map_err(|_| "algo deu errado ao montar o artigo".to_owned())?
+    .map_err(|_| tr("something went wrong while putting the article together").to_owned())?
 }
 
 async fn extract(url: &str) -> Result<Value> {
@@ -54,7 +54,7 @@ async fn extract(url: &str) -> Result<Value> {
     let failure = Rc::new(RefCell::new(None));
     let failed = failure.clone();
     view.connect_load_failed(move |_, _, _, error| {
-        failed.replace(Some(format!("não consegui abrir a página: {}", error.message())));
+        failed.replace(Some(t!("I couldn't open the page: {}", error.message())));
         true
     });
     view.load_uri(url);
@@ -66,25 +66,25 @@ async fn extract(url: &str) -> Result<Value> {
         return Err(error);
     }
 
-    let response = view.main_resource().and_then(|page| page.response()).ok_or("a página não respondeu")?;
+    let response = view.main_resource().and_then(|page| page.response()).ok_or(tr("the page didn't answer"))?;
     if response.status_code() >= 400 {
-        return Err(format!("o site respondeu com erro {}", response.status_code()));
+        return Err(t!("the site answered with error {}", response.status_code()));
     }
     let mime = response.mime_type().unwrap_or_default();
     if !mime.contains("html") {
-        return Err(format!("o link não é um artigo, é um arquivo {mime}"));
+        return Err(t!("the link is not an article, it is a {} file", mime));
     }
     // Some pages only write their text once loaded.
     glib::timeout_future(Duration::from_millis(500)).await;
-    let script = concat!(include_str!("../vendor/Readability.js"), include_str!("article.js"));
+    let script = concat!(include_str!("../vendor/Readability.js"), include_str!("article.js")).replace("interactive content", tr("interactive content"));
     let article = view
-        .evaluate_javascript_future(script, Some("folha"), None)
+        .evaluate_javascript_future(&script, Some("folha"), None)
         .await
-        .map_err(|e| format!("não consegui ler a página: {}", e.message()))?;
+        .map_err(|e| t!("I couldn't read the page: {}", e.message()))?;
     serde_json::from_str(&article.to_str())
         .ok()
         .filter(Value::is_object)
-        .ok_or("não achei um artigo nesta página".into())
+        .ok_or(tr("I couldn't find an article on this page").into())
 }
 
 /// Each image and its type, in order; `None` for the ones that couldn't be downloaded.
@@ -101,7 +101,7 @@ fn download(article: &Value, folder: &Path) -> Vec<Option<(Vec<u8>, String)>> {
         curl.arg("--output").arg(folder.join(i.to_string())).arg("--url").arg(url);
     }
     if let Err(e) = curl.status() {
-        eprintln!("folha: não consegui rodar o curl: {e}");
+        eprintln!("folha: couldn't run curl: {e}");
     }
     let image = |i: usize| {
         let data = fs::read(folder.join(i.to_string())).ok()?;
@@ -118,7 +118,7 @@ fn place(shelf: &Path, title: &str, key: &str) -> PathBuf {
     let clean: String = title.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     let clean: String = clean.trim_start_matches('.').chars().take(80).collect();
-    let name = if clean.is_empty() { "artigo" } else { clean.trim_end() };
+    let name = if clean.is_empty() { tr("article") } else { clean.trim_end() };
     let names = std::iter::once(format!("{name}.epub")).chain((2..).map(|n| format!("{name} ({n}).epub")));
     let mut paths = names.map(|name| shelf.join(name));
     paths.find(|path| !path.exists() || Epub::open(path).is_ok_and(|book| book.key == key)).expect("endless")
@@ -188,7 +188,7 @@ fn write(article: &Value, images: &[Option<(Vec<u8>, String)>], shelf: &Path) ->
         fs::rename(temp, &path)?;
         Ok(path)
     };
-    save().map_err(|e| format!("não consegui salvar o artigo: {e}"))
+    save().map_err(|e| t!("I couldn't save the article: {}", e))
 }
 
 #[cfg(test)]

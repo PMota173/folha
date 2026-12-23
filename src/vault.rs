@@ -5,7 +5,7 @@ use std::{fs, io, path::{Path, PathBuf}};
 use gtk4::glib;
 use serde_json::Value;
 
-use crate::{markdown, state::{Highlight, Summary}};
+use crate::{lang::tr, markdown, state::{Highlight, Summary}};
 
 /// Folder with a note for each book, and the reading list.
 const FOLDER: &str = "Leituras";
@@ -109,7 +109,7 @@ fn change(path: &Path, change: impl FnOnce(&str) -> String) -> io::Result<()> {
     fs::set_permissions(&temp, fs::metadata(path)?.permissions())?;
     if fs::read_to_string(path)? != before {
         fs::remove_file(temp)?;
-        return Err(io::Error::other("a nota mudou enquanto eu salvava; tente de novo"));
+        return Err(io::Error::other(tr("the note changed while I was saving; try again")));
     }
     fs::rename(temp, path)
 }

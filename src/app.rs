@@ -1,51 +1,40 @@
 use std::{cell::{Cell, RefCell}, collections::HashSet, path::{Path, PathBuf}, rc::Rc};
 
-use gtk4::{self as gtk, gdk, gdk_pixbuf::Pixbuf, gio, glib, prelude::*};
+use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 
 use crate::{
+    lang::{self, follow, tr},
     article::{self, SHELF},
-    dither::dither,
     epub::{self, Epub},
     form::Form,
+    home::{Act, Facts, Home, Quote, Step},
     library::{self, Entry},
     log, markdown,
-    panel::{Panel, Row, filled, header, label},
+    panel::{Panel, Row, header, label, named},
+    pen::{Canvas, Pattern},
     poster::{self, Poster},
     reader::{Ask, Reader},
     report,
     settings::{self, Settings},
+    shelf::cover_dots,
     state::{self, Highlight, State, Summary},
     stats::{self, Period},
     theme::Theme,
+    time::Time,
     vault::{self, Source},
 };
-
-const COVER: (i32, i32) = (150, 225);
-const RECENT: usize = 8;
 
 /// The one window: home, library and reader take turns in it.
 pub struct App {
     pub window: gtk::ApplicationWindow,
     stack: gtk::Stack,
-    count: gtk::Label,
-    covers: gtk::Box,
-    empty: gtk::Label,
-    menu: gtk::Box,
-    /// What the vault's reading list says to read now, and a quote to remember.
-    trail: gtk::Box,
-    again: gtk::Button,
-    trailed: RefCell<(Vec<Step>, Option<Quote>)>,
+    home: Rc<Home>,
     form: Form,
-    /// The numbers panel shows a period or, with a book, everything about it.
-    numbers: Panel,
+    time: Rc<Time>,
     period: Cell<Period>,
-    counted: RefCell<Option<Counted>>,
-    /// Book each row of the numbers leads to.
-    counts: RefCell<Vec<Option<String>>>,
     poster: gtk::Box,
     picture: gtk::Picture,
     poster_hint: gtk::Label,
-    highlight_count: gtk::Label,
     list: gtk::ListBox,
     nothing: gtk::Label,
     search: gtk::Entry,
@@ -71,31 +60,9 @@ pub struct App {
     saved: RefCell<Option<PathBuf>>,
 }
 
-/// A line of the reading list.
-#[derive(Clone, PartialEq)]
-struct Step {
-    name: String,
-    address: String,
-    /// Where the book is, if it is in the library, and how much of it was read.
-    book: Option<(PathBuf, Option<f64>)>,
-}
-
-/// Something highlighted or written a while ago.
-#[derive(Clone, PartialEq)]
-struct Quote {
-    text: String,
-    title: String,
-    path: PathBuf,
-    chapter: usize,
-    offset: u64,
-}
-
-struct Counted {
-    key: String,
-    title: String,
-    path: Option<PathBuf>,
-    /// Whether it was opened from the general numbers, to go back there.
-    from_all: bool,
+/// The shelf of articles has the same name on the disk in every language.
+pub fn shelf_name(shelf: &str) -> &str {
+    if shelf == article::SHELF { tr("Articles") } else { shelf }
 }
 
 /// How long a quote rests before it comes back.
@@ -109,10 +76,10 @@ struct Kept {
     highlight: Highlight,
 }
 
-const HIGHLIGHT_KEYS: &str = "enter abre · n nota · x apaga · o manda ao obsidian · y copia · esc volta";
+const HIGHLIGHT_KEYS: &str = "enter opens · n note · x deletes · o sends to obsidian · y copies · esc back";
 
 fn progress(percent: Option<f64>) -> String {
-    percent.map_or_else(|| "novo".into(), |p| format!("{p:.0}%"))
+    percent.map_or_else(|| tr("new").into(), |p| format!("{p:.0}%"))
 }
 
 /// The address of a saved article. Some books have an address for identifier too.
@@ -121,50 +88,49 @@ fn article_address<'a>(path: &Path, key: &'a str) -> Option<&'a str> {
     key.split('|').next().filter(|address| saved && address.starts_with("http"))
 }
 
-fn cover_dots(path: &Path, theme: &Theme, height: i32) -> Option<gdk::Texture> {
-    let data = Epub::open(path).ok()?.cover()?;
-    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(data));
-    let image = Pixbuf::from_stream_at_scale(&stream, -1, height, true, gio::Cancellable::NONE).ok()?;
-    let [dark, light] = theme.tones();
-    Some(dither(&image, dark, light))
-}
-
-/// The book's cover, or a plain one with its name.
-fn cover(entry: &Entry, theme: &Theme) -> gtk::Overlay {
-    let image = cover_dots(&entry.path, theme, COVER.1);
-    // Same height for all, each with its own width, like on a shelf.
-    let width = image.as_ref().map_or(COVER.0, |i| i.width().clamp(COVER.0 / 2, COVER.1));
-    let plain = gtk::Label::builder()
-        .label(format!("{}\n\n{}", entry.title, entry.author))
-        .css_classes(["plain-cover"])
-        .max_width_chars(1)
-        .wrap(true)
-        .wrap_mode(gtk::pango::WrapMode::WordChar)
-        .lines(9)
-        .ellipsize(gtk::pango::EllipsizeMode::End)
-        .build();
-    let overlay = gtk::Overlay::builder()
-        .css_classes(["cover"])
-        .halign(gtk::Align::Start)
-        .width_request(width)
-        .height_request(COVER.1)
-        .build();
-    match image {
-        Some(image) => {
-            let picture = gtk::Picture::for_paintable(&image);
-            picture.set_content_fit(gtk::ContentFit::Cover);
-            picture.set_overflow(gtk::Overflow::Hidden);
-            overlay.add_overlay(&picture);
+/// How long each book is next to the others, and how much of it was read.
+fn length(entry: &Entry) -> Canvas {
+    let canvas = Canvas::new(180, 12);
+    canvas.set_valign(gtk::Align::Center);
+    let long = (entry.size as f32 / 3_000_000.0).min(1.0).powf(0.6).max(0.06);
+    let read = entry.percent.unwrap_or(0.0) as f32 / 100.0;
+    let broken = entry.error.is_some();
+    canvas.set_draw(move |pen, width, height| {
+        if !broken {
+            let wide = width * long;
+            pen.pattern(Pattern::Dots, 0.0, 0.0, wide, height);
+            pen.block(0.0, 0.0, wide * read, height);
         }
-        None => overlay.set_child(Some(&plain)),
-    }
-    overlay
+    });
+    canvas
 }
 
-fn clear(container: &impl IsA<gtk::Widget>) {
-    while let Some(child) = container.first_child() {
-        child.unparent();
+/// What the reading list says to read now, and the quote of the day.
+fn trail(entries: &[Entry], state: &State) -> (Vec<Step>, Option<Quote>) {
+    let list = vault::folder().map(|folder| vault::reading_now(&folder)).unwrap_or_default();
+    let steps = list
+        .into_iter()
+        .map(|(name, address)| {
+            let found = entries.iter().filter(|e| e.error.is_none()).find(|e| {
+                let saved = article_address(&e.path, &e.key).is_some_and(|saved| vault::same_address(saved, &address));
+                saved || vault::same_title(&e.title, &name)
+            });
+            Step { book: found.map(|e| e.path.clone()), name, address }
+        })
+        .collect();
+    let now = state::now();
+    let mut quotes: Vec<Quote> = vec![];
+    for entry in entries.iter().filter(|e| e.error.is_none()) {
+        let quote = |text: &str| Quote { text: text.split_whitespace().collect::<Vec<_>>().join(" "), title: entry.title.clone() };
+        let highlights = state.highlights(&entry.key).into_iter().filter(|h| h.at + REST < now && !h.text.contains('\n'));
+        quotes.extend(highlights.map(|h| quote(&h.text)));
+        let summaries = state.summaries(&entry.key).into_iter().filter(|s| s.at + REST < now && !s.idea.is_empty());
+        quotes.extend(summaries.map(|s| quote(&s.idea)));
     }
+    // A step this big visits them all in an order that looks random, one a day.
+    let today = (now / 86_400) as usize * 7919 % quotes.len().max(1);
+    let quote = (!quotes.is_empty()).then(|| quotes.swap_remove(today));
+    (steps, quote)
 }
 
 fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
@@ -177,59 +143,59 @@ impl App {
             gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes([class]).build()
         };
 
-        let home = vertical("screen");
-        let covers = gtk::Box::builder().spacing(28).css_classes(["covers"]).build();
-        let shelf = scrolled(&covers);
-        shelf.set_policy(gtk::PolicyType::External, gtk::PolicyType::Never);
-        let empty = gtk::Label::builder()
-            .label("Nenhum livro ainda.\n\nColoque arquivos .epub em ~/Books e eles aparecem aqui.")
-            .xalign(0.0)
-            .css_classes(["empty"])
-            .build();
-        let menu = vertical("menu");
-        let hint = label("hjkl ou setas · enter abre · / busca · n artigo · s números · q sai", "status");
-        let trail = vertical("trail");
-        let again = gtk::Button::builder().css_classes(["again"]).visible(false).build();
-        let (top, _, count) = header("folha");
-        home.append(&top);
-        let body = vertical("body");
-        body.append(&shelf);
-        body.append(&empty);
-        body.append(&trail);
-        body.append(&again);
-        body.append(&menu);
-        let body = scrolled(&body);
-        body.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-        body.set_vexpand(true);
-        home.append(&body);
-        home.append(&hint);
+        let settings = Settings::load(&state::file());
+        lang::set(settings.language());
+        let slot: Rc<RefCell<std::rc::Weak<App>>> = Rc::default();
+        let app_of = slot.clone();
+        let home = Home::new(move |act| {
+            let Some(app) = app_of.borrow().upgrade() else { return };
+            match act {
+                Act::Read(path) => app.read(&path),
+                Act::Fetch(address) => {
+                    app.ask_link();
+                    app.note.set_text(&address);
+                    app.save_article(&address);
+                }
+                Act::Library => app.show_library(),
+                Act::Highlights => app.show_highlights(0),
+                Act::Time => app.show_numbers(),
+                Act::Article => app.ask_link(),
+                Act::Settings => app.show_settings(0),
+            }
+        });
+        let app_of = slot.clone();
+        let time = Time::new(move |key| {
+            app_of.borrow().upgrade().inspect(|app| app.show_book_numbers(key));
+        });
 
         let shelves = vertical("screen");
-        let search = gtk::Entry::builder().placeholder_text("buscar por título, autor ou estante").build();
+        let search = gtk::Entry::new();
+        follow(&search, |search| search.set_placeholder_text(Some(tr("search by title, author or shelf"))));
         let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
-        let nothing = gtk::Label::builder().label("Nenhum livro encontrado.").xalign(0.0).valign(gtk::Align::Start).css_classes(["empty"]).build();
+        let nothing = gtk::Label::builder().xalign(0.0).valign(gtk::Align::Start).css_classes(["empty"]).build();
+        follow(&nothing, |nothing| nothing.set_text(tr("No books found.")));
         let books = scrolled(&list);
         books.set_vexpand(true);
-        shelves.append(&header("Biblioteca").0);
+        shelves.append(&header("Library").0);
         shelves.append(&search);
         shelves.append(&books);
-        shelves.append(&label("enter abre · / busca · n artigo · esc volta · q sai", "status"));
+        shelves.append(&named("enter opens · / search · n article · esc back · q quits", "status"));
 
         let problem = gtk::Label::builder().wrap(true).css_classes(["empty"]).focusable(true).build();
         let stack = gtk::Stack::new();
-        stack.add_named(&home, Some("home"));
+        stack.add_named(&home.widget, Some("home"));
         stack.add_named(&shelves, Some("library"));
         stack.add_named(&problem, Some("problem"));
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .title("folha")
-            .default_width(1000)
-            .default_height(800)
+            .default_width(1200)
+            .default_height(860)
             .build();
 
         let sheet = Panel::sheet();
         let highlights = Panel::new();
-        let note = gtk::Entry::builder().placeholder_text("nota").hexpand(true).build();
+        let note = gtk::Entry::builder().hexpand(true).build();
         let prompt = vertical("sheet");
         prompt.set_valign(gtk::Align::End);
         prompt.set_visible(false);
@@ -237,27 +203,23 @@ impl App {
         let prompt_hint = label("", "status");
         prompt.append(&prompt_hint);
         let layers = gtk::Overlay::builder().child(&stack).build();
-        let (form, numbers) = (Form::new(), Panel::new());
+        let form = Form::new();
         let poster = vertical("panel");
         poster.set_visible(false);
         let picture = gtk::Picture::builder().vexpand(true).css_classes(["poster"]).build();
         let poster_hint = label("", "status");
         poster.append(&picture);
         poster.append(&poster_hint);
-        for layer in [&highlights.widget, &numbers.widget, &poster, &form.widget, &sheet.widget, &prompt] {
+        for layer in [&highlights.widget, &time.widget, &poster, &form.widget, &sheet.widget, &prompt] {
             layers.add_overlay(layer);
         }
         window.set_child(Some(&layers));
 
         let this = Rc::new(App {
-            window, stack, count, covers, empty, menu, list, nothing, search, problem, sheet, highlights, prompt, note,
-            highlight_count: label("", "dim"),
-            trail, again, form, numbers, poster, picture, poster_hint,
-            trailed: RefCell::default(),
+            window, stack, home, time, list, nothing, search, problem, sheet, highlights, prompt, note,
+            form, poster, picture, poster_hint,
             period: Cell::new(Period::this_month()),
-            counted: RefCell::default(),
-            counts: RefCell::default(),
-            settings: Cell::new(Settings::load(&state::file())),
+            settings: Cell::new(settings),
             kept: RefCell::default(),
             dropping: Cell::new(None),
             noting: RefCell::default(),
@@ -268,27 +230,7 @@ impl App {
             entries: RefCell::default(),
             reader: RefCell::default(),
         });
-        let items: [(&str, Option<&gtk::Label>, fn(&Rc<App>)); 6] = [
-            ("Biblioteca", None, App::show_library),
-            ("Guardar artigo", None, |app| app.ask_link()),
-            ("Destaques", Some(&this.highlight_count), |app| app.show_highlights(0)),
-            ("Estatísticas", None, |app| app.show_numbers(0)),
-            ("Ajustes", None, |app| app.show_settings(0)),
-            ("Sair", None, |app| app.window.close()),
-        ];
-        for (name, detail, action) in items {
-            let line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            let name = label(name, "item");
-            name.set_hexpand(true);
-            line.append(&name);
-            detail.inspect(|detail| line.append(*detail));
-            let item = gtk::Button::builder().child(&line).build();
-            let weak = Rc::downgrade(&this);
-            item.connect_clicked(move |_| {
-                weak.upgrade().inspect(action);
-            });
-            this.menu.append(&item);
-        }
+        slot.replace(Rc::downgrade(&this));
         this.connect();
         this.refresh();
         this
@@ -306,7 +248,7 @@ impl App {
             let Some(app) = weak.upgrade() else { return true };
             let wanted = app.search.text().to_lowercase();
             app.entries.borrow().get(row.index() as usize).is_some_and(|e| {
-                let text = format!("{} {} {}", e.title, e.author, e.shelf).to_lowercase();
+                let text = format!("{} {} {}", e.title, e.author, shelf_name(&e.shelf)).to_lowercase();
                 wanted.split_whitespace().all(|word| text.contains(word))
             })
         });
@@ -316,7 +258,7 @@ impl App {
             let entries = app.entries.borrow();
             let shelf = |row: &gtk::ListBoxRow| entries.get(row.index() as usize).map(|e| e.shelf.clone());
             let name = shelf(row).filter(|_| before.is_none_or(|before| shelf(before) != shelf(row)));
-            let header = name.map(|name| label(if name.is_empty() { "~/Books" } else { &name }, "section"));
+            let header = name.map(|name| label(if name.is_empty() { "~/Books" } else { shelf_name(&name) }, "section"));
             row.set_header(header.as_ref());
         });
         let list = self.list.clone();
@@ -329,21 +271,6 @@ impl App {
         let weak = Rc::downgrade(self);
         self.highlights.connect_chosen(move |row| {
             weak.upgrade().inspect(|app| app.open_highlight(row));
-        });
-        let weak = Rc::downgrade(self);
-        self.numbers.connect_chosen(move |row| {
-            let Some(app) = weak.upgrade() else { return };
-            let key = app.counts.borrow().get(row).cloned().flatten();
-            key.inspect(|key| app.show_book_numbers(key));
-        });
-        let weak = Rc::downgrade(self);
-        self.again.connect_clicked(move |_| {
-            let Some(app) = weak.upgrade() else { return };
-            let quote = app.trailed.borrow().1.clone();
-            if let Some(quote) = quote {
-                app.read(&quote.path);
-                app.reader.borrow().iter().for_each(|reader| reader.jump(quote.chapter, &format!("?at={}", quote.offset)));
-            }
         });
         let weak = Rc::downgrade(self);
         self.sheet.connect_chosen(move |_| {
@@ -420,7 +347,7 @@ impl App {
             Key::q => return self.window.close() == (),
             Key::a => return self.show_settings(0) == (),
             Key::d => return self.show_highlights(0) == (),
-            Key::s => return self.show_numbers(0) == (),
+            Key::s => return self.show_numbers() == (),
             Key::plus | Key::equal | Key::KP_Add => return self.change_setting(settings::SIZE, 1) == (),
             Key::minus | Key::KP_Subtract => return self.change_setting(settings::SIZE, -1) == (),
             Key::Escape if screen.as_deref() != Some("home") => return self.show_home() == (),
@@ -429,83 +356,71 @@ impl App {
         if self.reader.borrow().is_some() {
             return false;
         }
-        let direction = match key {
-            Key::h => gtk::DirectionType::Left,
-            Key::j => gtk::DirectionType::Down,
-            Key::k => gtk::DirectionType::Up,
-            Key::l => gtk::DirectionType::Right,
-            Key::n => return self.ask_link() == (),
+        if screen.as_deref() == Some("home") && self.home.key(key) {
+            return true;
+        }
+        match key {
+            Key::j => self.window.child_focus(gtk::DirectionType::Down),
+            Key::k => self.window.child_focus(gtk::DirectionType::Up),
+            Key::n => self.ask_link() == (),
             Key::slash => {
                 if !in_library {
                     self.show_library();
                 }
-                self.search.grab_focus();
-                return true;
+                self.search.grab_focus()
             }
             _ => return false,
         };
-        self.window.child_focus(direction);
         true
     }
 
     /// Reads the folder again and redraws the screens if something changed.
     fn refresh(self: &Rc<Self>) {
+        self.redraw(false);
+    }
+
+    /// Draws everything again if `again`, even if nothing changed.
+    fn redraw(self: &Rc<Self>, again: bool) {
         let state = state::load(&state::file()).unwrap_or_default();
         let entries = library::scan(&library::folder(), &state);
-        let count = |n: usize, one: &str, many: &str| match n {
-            0 => String::new(),
-            1 => format!("1 {one}"),
-            n => format!("{n} {many}"),
-        };
-        self.count.set_text(&count(entries.len(), "livro", "livros"));
-        let highlights = entries.iter().map(|e| state.highlights(&e.key).len()).sum();
-        self.highlight_count.set_text(&count(highlights, "trecho", "trechos"));
-        self.refresh_trail(&entries, &state);
-        if *self.entries.borrow() == entries {
+        let same = !again && *self.entries.borrow() == entries;
+        let (steps, quote) = trail(&entries, &state);
+        let settings: Vec<_> = self.settings.get().rows().map(|(name, value)| format!("{} {value}", name.to_lowercase())).collect();
+        self.home.fill(Facts {
+            is_article: entries.iter().map(|e| article_address(&e.path, &e.key).is_some()).collect(),
+            entries: entries.clone(), steps, quote, state,
+            readings: stats::load(&log::file()),
+            settings: settings.join(" · "),
+        }, again);
+        let at_home = self.stack.visible_child_name().as_deref() == Some("home") && self.stack.can_focus();
+        if at_home {
+            self.home.focus();
+        }
+        if same {
             return;
         }
-        let recent = library::recent(&entries, RECENT);
-        *self.entries.borrow_mut() = entries;
-
-        clear(&self.covers);
-        let theme = Theme::load();
-        for entry in &recent {
-            let card = gtk::Box::new(gtk::Orientation::Vertical, 4);
-            card.append(&cover(entry, &theme));
-            let bar = gtk::ProgressBar::new();
-            bar.set_fraction(filled(entry.percent.unwrap_or(0.0)));
-            bar.set_visible(entry.percent.is_some());
-            card.append(&bar);
-            let title = label(&entry.title, "title");
-            title.set_max_width_chars(1);
-            card.append(&title);
-            card.append(&label(&progress(entry.percent), "dim"));
-            let button = gtk::Button::builder().child(&card).tooltip_text(&entry.title).build();
-            let (weak, path) = (Rc::downgrade(self), entry.path.clone());
-            button.connect_clicked(move |_| {
-                weak.upgrade().inspect(|app| app.read(&path));
-            });
-            self.covers.append(&button);
-        }
-        self.covers.set_visible(!recent.is_empty());
-        self.empty.set_visible(recent.is_empty());
+        self.entries.replace(entries);
 
         self.list.remove_all();
         // GTK removes the placeholder along with the rows.
         self.list.set_placeholder(Some(&self.nothing));
+        // Keeps the bars one under the other.
+        let authors = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
         for entry in &*self.entries.borrow() {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
             let title = label(&entry.title, "title");
             title.set_hexpand(true);
             row.append(&title);
-            row.append(&label(entry.error.as_deref().unwrap_or(&entry.author), "dim"));
-            let read = if entry.error.is_some() { "erro".into() } else { progress(entry.percent) };
+            row.append(&length(entry));
+            let author = label(entry.error.as_deref().unwrap_or(&entry.author), "dim");
+            if entry.error.is_none() {
+                authors.add_widget(&author);
+            }
+            row.append(&author);
+            let read = if entry.error.is_some() { tr("error").into() } else { progress(entry.percent) };
             let read = gtk::Label::builder().label(read).width_chars(5).xalign(1.0).build();
             row.append(&read);
             self.list.append(&row);
-        }
-        if self.stack.visible_child_name().as_deref() == Some("home") {
-            self.focus_home();
         }
     }
 
@@ -516,21 +431,17 @@ impl App {
 
     pub fn show_home(self: &Rc<Self>) {
         self.show("home", "folha");
-        self.close_book();
+        // The book just closed is the one in hand now.
+        if self.close_book() {
+            self.home.reset();
+        }
         self.refresh();
-        self.focus_home();
-    }
-
-    /// Selects the last book read, or the menu when there are no books.
-    fn focus_home(&self) {
-        self.covers.first_child().or(self.menu.first_child()).inspect(|first| {
-            first.grab_focus();
-        });
+        self.home.focus();
     }
 
     fn show_library(self: &Rc<Self>) {
         self.search.set_text("");
-        self.show("library", "biblioteca · folha");
+        self.show("library", tr("library · folha"));
         self.focus_first_match();
     }
 
@@ -541,11 +452,14 @@ impl App {
         });
     }
 
-    fn close_book(&self) {
-        if let Some(reader) = self.reader.take() {
+    /// Whether there was one open.
+    fn close_book(&self) -> bool {
+        let reader = self.reader.take();
+        if let Some(reader) = &reader {
             reader.close_visit();
             self.stack.remove(&reader.widget);
         }
+        reader.is_some()
     }
 
     pub fn read(self: &Rc<Self>, path: &Path) {
@@ -568,7 +482,7 @@ impl App {
                 self.reader.replace(Some(reader));
             }
             Err(e) => {
-                self.problem.set_label(&format!("{}\n\n{e}\n\nesc volta", path.display()));
+                self.problem.set_label(&format!("{}\n\n{e}\n\n{}", path.display(), tr("esc back")));
                 self.show("problem", "folha");
                 self.problem.grab_focus();
             }
@@ -579,7 +493,7 @@ impl App {
     fn layer_key(self: &Rc<Self>, key: gdk::Key) -> Option<bool> {
         use gdk::Key;
         let open = self.prompt.is_visible() || self.form.is_open() || self.sheet.is_open() || self.poster.is_visible()
-            || self.numbers.is_open() || self.highlights.is_open();
+            || self.time.is_open() || self.highlights.is_open();
         if open && key == Key::Escape {
             self.close_layer();
             return Some(true);
@@ -608,23 +522,31 @@ impl App {
             }
             return Some(true);
         }
-        if self.numbers.is_open() {
+        if self.time.is_open() {
             let period = self.period.get();
-            let all = self.counted.borrow().is_none();
             let period = match key {
-                Key::h | Key::Left if all => period.moved(-1),
-                Key::l | Key::Right if all => period.moved(1),
-                Key::m if all => Period::this_month(),
-                Key::a if all => period.year(),
-                Key::t if all => Period::Always,
-                Key::r if all => {
+                Key::q => return None,
+                Key::j | Key::Down => return Some(self.time.step(1) == ()),
+                Key::k | Key::Up => return Some(self.time.step(-1) == ()),
+                _ if self.time.is_of_book() => return Some(true),
+                Key::h | Key::Left => period.moved(-1),
+                Key::l | Key::Right => period.moved(1),
+                Key::m => Period::this_month(),
+                Key::a => period.year(),
+                Key::t => Period::Always,
+                Key::r => {
                     self.show_poster(if period == Period::Always { period.year() } else { period });
                     return Some(true);
                 }
-                _ => return self.numbers.key(key),
+                Key::Return | Key::KP_Enter => {
+                    let key = self.time.chosen();
+                    key.inspect(|key| self.show_book_numbers(key));
+                    return Some(true);
+                }
+                _ => return Some(true),
             };
             self.period.set(period);
-            self.show_all_numbers(0);
+            self.time.show(period);
             return Some(true);
         }
         if self.sheet.is_open() {
@@ -673,7 +595,7 @@ impl App {
         }
         match &*self.reader.borrow() {
             Some(reader) => reader.focus(),
-            None if self.stack.visible_child_name().as_deref() == Some("home") => self.focus_home(),
+            None if self.stack.visible_child_name().as_deref() == Some("home") => self.home.focus(),
             None => self.focus_first_match(),
         }
     }
@@ -698,13 +620,13 @@ impl App {
             self.sheet.widget.set_visible(false);
         } else if self.poster.is_visible() {
             self.poster.set_visible(false);
-            self.numbers.widget.set_can_focus(true);
-            return self.show_all_numbers(0);
-        } else if self.numbers.is_open() {
-            if self.counted.take().is_some_and(|book| book.from_all) {
-                return self.show_all_numbers(0);
+            return self.time.show(self.period.get());
+        } else if self.time.is_open() {
+            // From a book back to all of them, unless it is the open one.
+            if self.time.is_of_book() && self.reader.borrow().is_none() {
+                return self.time.show(self.period.get());
             }
-            self.numbers.widget.set_visible(false);
+            self.time.widget.set_visible(false);
         } else {
             self.highlights.widget.set_visible(false);
         }
@@ -712,33 +634,36 @@ impl App {
     }
 
     fn show_settings(self: &Rc<Self>, selected: usize) {
-        let row = |(name, value): (&str, &str)| Row {
-            text: name.into(),
-            detail: format!("‹ {value} ›"),
-            ..Row::default()
+        let row = |(name, options, chosen): (&str, Vec<&str>, usize)| {
+            let options = options.iter().enumerate();
+            let options = options.map(|(i, option)| if i == chosen { format!("<b><u>{option}</u></b>") } else { (*option).into() });
+            Row { text: format!("<b>{name:<14}</b>{}", options.collect::<Vec<_>>().join("  ")), ..Row::default() }
         };
-        let rows = self.settings.get().rows().map(row).collect();
+        let rows = self.settings.get().choices().map(row).collect();
         self.cover_up(true);
-        self.sheet.show("Ajustes", "", "j k escolhe · h l muda · esc fecha", rows, selected);
+        self.sheet.show(tr("Settings"), "", tr("j k choose · h l change · esc closes"), rows, selected);
     }
 
-    fn change_setting(&self, choice: usize, step: isize) {
+    fn change_setting(self: &Rc<Self>, choice: usize, step: isize) {
         let mut settings = self.settings.get();
         if let Err(e) = settings.change(choice, step, &state::file()) {
-            eprintln!("folha: não consegui salvar o ajuste: {e}");
+            eprintln!("folha: couldn't save the setting: {e}");
         }
-        self.settings.set(settings);
+        let renamed = settings.language() != self.settings.replace(settings).language();
         self.dress();
+        if renamed {
+            lang::set(settings.language());
+            self.redraw(true);
+            self.home.write_again();
+            self.reader.borrow().iter().for_each(|reader| reader.show_status());
+        }
     }
 
     /// The covers are drawn in the theme's colors too.
     pub fn theme_changed(self: &Rc<Self>) {
         self.dress();
-        self.entries.take();
-        // With a book open, they wait for the home screen.
-        if self.reader.borrow().is_none() {
-            self.refresh();
-        }
+        self.redraw(true);
+        self.time.widget.queue_draw();
     }
 
     fn dress(&self) {
@@ -764,7 +689,7 @@ impl App {
                 books.flat_map(|e| of_book(e.key.clone(), e.title.clone(), e.path.clone())).collect()
             }
         };
-        let rows = kept
+        let rows: Vec<Row> = kept
             .iter()
             .map(|Kept { title, highlight, .. }| {
                 let text = highlight.text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -774,6 +699,7 @@ impl App {
                     text: format!("{}{note}", glib::markup_escape_text(&text)),
                     detail: format!("{:.0}%", highlight.percent),
                     section: title.clone(),
+                    wrap: true,
                     ..Row::default()
                 }
             })
@@ -781,8 +707,10 @@ impl App {
         self.kept.replace(kept);
         self.dropping.set(None);
         self.cover_up(true);
-        let nothing = "Nenhum destaque. Lendo um livro, v escolhe um trecho e enter destaca.";
-        self.highlights.show("Destaques", nothing, HIGHLIGHT_KEYS, rows, selected);
+        let nothing = tr("No highlights yet. While reading, v picks a passage and enter highlights it.");
+        let count = poster::plural(rows.len(), tr("passage"), tr("passages")).unwrap_or_default();
+        self.highlights.show(tr("Highlights"), nothing, tr(HIGHLIGHT_KEYS), rows, selected);
+        self.highlights.set_detail(&count);
     }
 
     fn open_highlight(self: &Rc<Self>, row: usize) {
@@ -802,7 +730,7 @@ impl App {
 
     fn drop_highlight(self: &Rc<Self>, row: usize) {
         if self.dropping.replace(Some(row)) != Some(row) {
-            return self.highlights.set_hint("x de novo apaga o destaque · qualquer outra tecla desiste");
+            return self.highlights.set_hint(tr("x again deletes the highlight · any other key cancels"));
         }
         let (key, place) = {
             let Kept { key, highlight, .. } = &self.kept.borrow()[row];
@@ -820,8 +748,8 @@ impl App {
             self.show_highlights(row);
         }
         if let Err(e) = saved {
-            eprintln!("folha: não consegui salvar os destaques: {e}");
-            self.highlights.set_hint(&format!("não consegui salvar: {e}"));
+            eprintln!("folha: couldn't save the highlights: {e}");
+            self.highlights.set_hint(&t!("I couldn't save it: {}", e));
         }
         if let Some(reader) = &*self.reader.borrow() {
             reader.paint();
@@ -833,7 +761,7 @@ impl App {
         let Kept { key, title, .. } = &kept[row];
         let book: Vec<_> = kept.iter().filter(|k| k.key == *key).map(|k| k.highlight.clone()).collect();
         self.window.clipboard().set_text(&markdown::export(&book));
-        self.highlights.set_hint(&format!("{} copiados de {title} · cole na sua nota", book.len()));
+        self.highlights.set_hint(&t!("{} copied from {} · paste them in your note", book.len(), title));
     }
 
     /// Adds the book's new highlights to its note.
@@ -846,12 +774,12 @@ impl App {
         let source = Source { title: &title, author: &author, address: article_address(&path, &key) };
         let new: Vec<_> = self.kept.borrow().iter().filter(|k| k.key == key && !k.highlight.sent).map(|k| k.highlight.clone()).collect();
         self.highlights.set_hint(&if new.is_empty() {
-            format!("os destaques de {title} já estão no obsidian")
+            t!("the highlights of {} are already in obsidian", title)
         } else {
             match self.to_vault(&source, &key, None, &new) {
                 Ok((_, note)) => {
                     self.show_highlights(row);
-                    format!("{} na nota {note}", if new.len() == 1 { "1 trecho".into() } else { format!("{} trechos", new.len()) })
+                    t!("{} in the note {}", poster::plural(new.len(), tr("passage"), tr("passages")).unwrap_or_default(), note)
                 }
                 Err(e) => e,
             }
@@ -860,14 +788,14 @@ impl App {
 
     /// Writes in the vault and remembers which highlights are there.
     fn to_vault(&self, source: &Source, key: &str, summary: Option<(&Summary, &str)>, highlights: &[Highlight]) -> Result<(String, String), String> {
-        let folder = vault::folder().ok_or("não achei a pasta Leituras no obsidian")?;
-        let written = vault::save(&folder, source, summary, highlights).map_err(|e| format!("não consegui escrever no obsidian: {e}"))?;
+        let folder = vault::folder().ok_or(tr("I couldn't find the Leituras folder in obsidian"))?;
+        let written = vault::save(&folder, source, summary, highlights).map_err(|e| t!("I couldn't write in obsidian: {}", e))?;
         let sent = state::change_highlights(&state::file(), key, |all| {
             for highlight in all {
                 highlight.sent |= highlights.iter().any(|h| (h.chapter, h.offset) == (highlight.chapter, highlight.offset));
             }
         });
-        sent.map_err(|e| format!("não consegui salvar: {e}"))?;
+        sent.map_err(|e| t!("I couldn't save it: {}", e))?;
         Ok(written)
     }
 
@@ -895,7 +823,7 @@ impl App {
         let mut summary = Summary { chapter, section: part.name.clone(), idea, tradeoff, seen, at: state::now(), block: old.block.clone() };
         // Here first, so that nothing is lost if the vault can't be written.
         if let Err(e) = state::save_summary(&state::file(), &key, &summary) {
-            return reader.say(&format!("não consegui salvar o resumo: {e}"));
+            return reader.say(&t!("I couldn't save the summary: {}", e));
         }
         let new: Vec<_> = state.highlights(&key).into_iter().filter(|h| part.files.contains(&h.chapter) && !h.sent).collect();
         let (title, author) = (reader.title(), reader.author());
@@ -904,126 +832,41 @@ impl App {
             Ok((block, note)) => {
                 summary.block = block;
                 match state::save_summary(&state::file(), &key, &summary) {
-                    Ok(()) => format!("resumo guardado na nota {note}"),
-                    Err(e) => format!("resumo na nota, mas não consegui salvar aqui: {e}"),
+                    Ok(()) => t!("summary saved in the note {}", note),
+                    Err(e) => t!("the summary is in the note, but I couldn't save it here: {}", e),
                 }
             }
-            Err(e) => format!("resumo guardado só no folha: {e}"),
+            Err(e) => t!("summary saved only in folha: {}", e),
         };
         self.close_layer();
         reader.say(&notice);
     }
 
-    /// Lines from the reading list and the quote of the day.
-    fn refresh_trail(self: &Rc<Self>, entries: &[Entry], state: &State) {
-        let list = vault::folder().map(|folder| vault::reading_now(&folder)).unwrap_or_default();
-        let steps: Vec<_> = list
-            .into_iter()
-            .map(|(name, address)| {
-                let found = entries.iter().filter(|e| e.error.is_none()).find(|e| {
-                    let saved = article_address(&e.path, &e.key).is_some_and(|saved| vault::same_address(saved, &address));
-                    saved || vault::same_title(&e.title, &name)
-                });
-                Step { book: found.map(|e| (e.path.clone(), e.percent)), name, address }
-            })
-            .collect();
-        let now = state::now();
-        let mut quotes: Vec<Quote> = vec![];
-        for entry in entries.iter().filter(|e| e.error.is_none()) {
-            let quote = |text: &str, chapter, offset| Quote {
-                text: text.split_whitespace().collect::<Vec<_>>().join(" "),
-                title: entry.title.clone(), path: entry.path.clone(), chapter, offset,
-            };
-            let highlights = state.highlights(&entry.key).into_iter().filter(|h| h.at + REST < now && !h.text.contains('\n'));
-            quotes.extend(highlights.map(|h| quote(&h.text, h.chapter, h.offset)));
-            let summaries = state.summaries(&entry.key).into_iter().filter(|s| s.at + REST < now && !s.idea.is_empty());
-            quotes.extend(summaries.map(|s| quote(&s.idea, s.chapter, 0)));
-        }
-        // A step this big visits them all in an order that looks random, one a day.
-        let today = (now / 86_400) as usize * 7919 % quotes.len().max(1);
-        let quote = (!quotes.is_empty()).then(|| quotes.swap_remove(today));
-        let trailed = (steps, quote);
-        if *self.trailed.borrow() == trailed {
-            return;
-        }
-
-        clear(&self.trail);
-        self.trail.set_visible(!trailed.0.is_empty());
-        self.trail.append(&label("Na trilha", "section"));
-        for step in &trailed.0 {
-            let line = gtk::Box::new(gtk::Orientation::Horizontal, 24);
-            let name = label(&step.name, "item");
-            name.set_hexpand(true);
-            line.append(&name);
-            line.append(&label(&match (&step.book, step.address.is_empty()) {
-                (Some((_, percent)), _) => progress(*percent),
-                (None, false) => "enter baixa".into(),
-                (None, true) => "falta em ~/Books".into(),
-            }, "dim"));
-            let button = gtk::Button::builder().child(&line).sensitive(step.book.is_some() || !step.address.is_empty()).build();
-            let (weak, step) = (Rc::downgrade(self), step.clone());
-            button.connect_clicked(move |_| {
-                let Some(app) = weak.upgrade() else { return };
-                match &step.book {
-                    Some((path, _)) => app.read(path),
-                    None => {
-                        app.ask_link();
-                        app.note.set_text(&step.address);
-                        app.save_article(&step.address);
-                    }
-                }
-            });
-            self.trail.append(&button);
-        }
-        self.again.set_visible(trailed.1.is_some());
-        if let Some(quote) = &trailed.1 {
-            let text = gtk::Label::builder()
-                .label(format!("“{}”\n— {}", quote.text.chars().take(220).collect::<String>(), quote.title))
-                .xalign(0.0).wrap(true).lines(4).ellipsize(gtk::pango::EllipsizeMode::End).build();
-            self.again.set_child(Some(&text));
-        }
-        self.trailed.replace(trailed);
-    }
-
     /// The open book's numbers, or everything's on the other screens.
-    fn show_numbers(self: &Rc<Self>, selected: usize) {
+    fn show_numbers(self: &Rc<Self>) {
         self.cover_up(true);
         let reader = self.reader.borrow().clone();
-        let Some(reader) = reader else { return self.show_all_numbers(selected) };
-        self.counted.replace(Some(Counted {
-            key: reader.key_in_state(), title: reader.title(), path: Some(reader.path.clone()), from_all: false,
-        }));
-        self.fill_book_numbers();
-    }
-
-    fn show_all_numbers(self: &Rc<Self>, selected: usize) {
-        self.counted.take();
-        let period = self.period.get();
-        let (rows, books) = report::general(&stats::load(&log::file()), period);
-        self.counts.replace(books);
-        let nothing = format!("Nenhuma leitura registrada: {}.", report::period_name(period));
-        self.numbers.show("Estatísticas", &nothing, "h l muda o período · m mês · a ano · t tudo · enter abre o livro · r retrospectiva", rows, selected);
+        match reader {
+            Some(reader) => self.fill_book_numbers(&reader.key_in_state(), &reader.title(), Some(&reader.path)),
+            None => self.time.show(self.period.get()),
+        }
     }
 
     fn show_book_numbers(self: &Rc<Self>, key: &str) {
         let known = self.entries.borrow().iter().find(|e| e.key == key).map(|e| (e.title.clone(), e.path.clone()));
-        let title = known.as_ref().map_or_else(|| "Livro".into(), |(title, _)| title.clone());
-        self.counted.replace(Some(Counted { key: key.into(), title, path: known.map(|(_, path)| path), from_all: true }));
-        self.fill_book_numbers();
+        let title = known.as_ref().map_or(tr("Book"), |(title, _)| title);
+        self.fill_book_numbers(key, title, known.as_ref().map(|(_, path)| path));
     }
 
-    fn fill_book_numbers(&self) {
-        let counted = self.counted.borrow();
-        let Some(Counted { key, title, path, .. }) = &*counted else { return };
+    fn fill_book_numbers(&self, key: &str, title: &str, path: Option<&PathBuf>) {
         let readings = stats::load(&log::file());
         let pace = stats::pace(&readings, Some(key));
         let position = state::load(&state::file()).unwrap_or_default().position(key);
-        let mut chapters = vec![];
+        let mut parts = vec![];
         let mut left = None;
-        if let Some(mut book) = path.as_ref().and_then(|path| Epub::open(path).ok()) {
+        if let Some(mut book) = path.and_then(|path| Epub::open(path).ok()) {
             let headings = book.contents();
-            let parts = epub::parts(&book.title, &headings, book.spine.len());
-            chapters = parts.into_iter().map(|part| (part.name, part.files)).collect();
+            parts = epub::parts(&book.title, &headings, book.spine.len());
             let words: Vec<_> = (0..book.spine.len()).map(|chapter| book.words(chapter) as f64).collect();
             if let (Some(pace), Some(percent), true) = (pace, position.percent, position.chapter < words.len()) {
                 let (start, end) = (book.progress(position.chapter, 0.0), book.progress(position.chapter, 1.0));
@@ -1032,20 +875,18 @@ impl App {
                 left = Some(stats::expected(ahead, 0.0, 0.0, pace));
             }
         }
-        let rows = report::book(&readings, key, pace, left, &chapters);
-        self.counts.replace(vec![]);
-        self.numbers.show(title, "Nenhuma leitura registrada deste livro ainda.", "j k anda · esc volta", rows, 0);
+        self.time.show_book(key, title, left, &parts);
     }
 
     fn show_poster(self: &Rc<Self>, period: Period) {
         self.period.set(period);
         let readings = stats::load(&log::file());
         let totals = stats::totals(readings.iter().filter(|r| period.has(r.at)));
-        self.numbers.widget.set_can_focus(false);
+        self.time.widget.set_can_focus(false);
         self.poster.set_visible(true);
         self.picture.set_paintable(gdk::Paintable::NONE);
         if totals.pages == 0 {
-            return self.poster_hint.set_text(&format!("nenhuma leitura registrada: {} · h l muda o período · esc volta", report::period_name(period)));
+            return self.poster_hint.set_text(&t!("nothing read: {} · h l change the period · esc back", report::period_name(period)));
         }
         let state = state::load(&state::file()).unwrap_or_default();
         let theme = Theme::load();
@@ -1067,7 +908,7 @@ impl App {
         let quote = quote.map(|(_, text, title)| (text.split_whitespace().collect::<Vec<_>>().join(" "), title));
         let page = Poster { period, totals, articles, covers, quote };
         self.picture.set_paintable(poster::draw(&self.window, &theme, &page).as_ref());
-        self.poster_hint.set_text("g guarda a imagem · h l muda o período · m mês · a ano · esc volta");
+        self.poster_hint.set_text(tr("g saves the image · h l change the period · m month · a year · esc back"));
     }
 
     fn keep_poster(&self) {
@@ -1080,14 +921,14 @@ impl App {
         };
         let path = folder.join(name);
         self.poster_hint.set_text(&match page.save_to_png(&path) {
-            Ok(()) => format!("guardada em {}", path.display()),
-            Err(_) => format!("não consegui guardar em {}", path.display()),
+            Ok(()) => t!("saved in {}", path.display()),
+            Err(_) => t!("I couldn't save it in {}", path.display()),
         });
     }
 
     fn ask_note(&self, key: &str, chapter: usize, offset: u64, note: &str) {
         self.noting.replace(Some((key.to_owned(), chapter, offset)));
-        self.ask("nota", note, "enter salva · esc deixa como estava");
+        self.ask(tr("note"), note, tr("enter saves · esc leaves it as it was"));
     }
 
     fn ask(&self, what: &str, text: &str, hint: &str) {
@@ -1105,8 +946,8 @@ impl App {
     fn ask_link(self: &Rc<Self>) {
         self.linking.set(true);
         self.saved.take();
-        let hint = if self.downloading.get() { "ainda baixando o anterior…" } else { "enter guarda o artigo · esc volta" };
-        self.ask("endereço do artigo", "", hint);
+        let hint = if self.downloading.get() { tr("still downloading the last one…") } else { tr("enter saves the article · esc back") };
+        self.ask(tr("article address"), "", hint);
         let app = self.clone();
         self.window.clipboard().read_text_async(gio::Cancellable::NONE, move |text| {
             let copied = text.ok().flatten().filter(|text| text.contains("://"));
@@ -1128,10 +969,10 @@ impl App {
             return self.read(&path);
         }
         let Some(url) = article::address(text) else {
-            return self.prompt_hint.set_text("isso não parece um endereço · esc volta");
+            return self.prompt_hint.set_text(tr("that doesn't look like an address · esc back"));
         };
         self.downloading.set(true);
-        self.prompt_hint.set_text("baixando…");
+        self.prompt_hint.set_text(tr("downloading…"));
         let app = self.clone();
         glib::spawn_future_local(async move {
             let saved = article::save(&url).await;
@@ -1144,12 +985,12 @@ impl App {
                     let name = path.file_stem().unwrap_or_default().to_string_lossy();
                     let images = match missing {
                         0 => String::new(),
-                        1 => " · 1 imagem não baixou".into(),
-                        n => format!(" · {n} imagens não baixaram"),
+                        1 => tr(" · 1 image didn't download").into(),
+                        n => t!(" · {} images didn't download", n),
                     };
-                    format!("enter abre · guardado em {}: {name}{images}", article::SHELF)
+                    t!("enter opens · saved in {}: {}{}", shelf_name(article::SHELF), name, images)
                 }
-                Err(e) => format!("{e} · esc volta"),
+                Err(e) => t!("{} · esc back", e),
             };
             if !app.linking.get() {
                 // Closed while downloading. The article shows up in the library by itself.

@@ -2,6 +2,8 @@ use std::{cell::{Cell, RefCell}, rc::Rc};
 
 use gtk4::{self as gtk, gdk, glib, prelude::*};
 
+use crate::{poster::plural, lang::{follow, tr}, pen::Canvas};
+
 pub fn label(text: &str, class: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(text)
@@ -16,16 +18,55 @@ pub fn filled(percent: f64) -> f64 {
     (percent / 100.0).clamp(0.001, 1.0)
 }
 
-/// A screen's name on a striped bar, with room for a detail on the right.
-pub fn header(name: &str) -> (gtk::Box, gtk::Label, gtk::Label) {
+/// A label of the app itself, in the chosen language.
+pub fn named(text: &'static str, class: &str) -> gtk::Label {
+    let label = label("", class);
+    follow(&label, move |label| label.set_text(tr(text)));
+    label
+}
+
+/// A screen's name, with room for a detail on the right.
+pub fn header(name: &'static str) -> (gtk::Box, gtk::Label, gtk::Label) {
     let header = gtk::Box::builder().css_classes(["header"]).build();
-    let name = label(name, "name");
-    let stripes = gtk::Box::builder().css_classes(["stripes"]).hexpand(true).valign(gtk::Align::Center).build();
+    let name = if name.is_empty() { label("", "name") } else { named(name, "name") };
+    name.set_hexpand(true);
     let detail = label("", "dim");
     header.append(&name);
-    header.append(&stripes);
     header.append(&detail);
     (header, name, detail)
+}
+
+/// A square for each page of a chapter, or for a few of them if it is very long.
+#[derive(Clone, Default)]
+pub struct Pages {
+    pub count: usize,
+    /// How many were read.
+    pub read: usize,
+    pub figures: Vec<usize>,
+    pub highlights: Vec<usize>,
+}
+
+impl Pages {
+    fn draw(self) -> Canvas {
+        const SIDE: f32 = 13.0;
+        const STEP: f32 = 16.0;
+        let canvas = Canvas::new((self.count as f32 * STEP) as i32, SIDE as i32);
+        canvas.set_valign(gtk::Align::Center);
+        canvas.set_draw(move |pen, _, _| {
+            for page in 0..self.count {
+                let x = page as f32 * STEP;
+                let read = page < self.read;
+                if read { pen.block(x, 0.0, SIDE, SIDE) } else { pen.frame(x, 0.0, SIDE, SIDE, 1.0) }
+                let ink = if read { &pen.paper } else { &pen.ink };
+                if self.highlights.contains(&page) {
+                    pen.fill(x + 4.0, 4.0, SIDE - 8.0, SIDE - 8.0, ink);
+                } else if self.figures.contains(&page) {
+                    pen.shape(&[(x + 2.0, SIDE - 2.0), (x + SIDE - 2.0, SIDE - 2.0), (x + SIDE - 2.0, 2.0)], ink);
+                }
+            }
+        });
+        canvas
+    }
 }
 
 #[derive(Default)]
@@ -36,6 +77,12 @@ pub struct Row {
     pub depth: usize,
     /// Rows in a sequence with the same section share one heading.
     pub section: String,
+    /// Uses up to three lines.
+    pub wrap: bool,
+    /// A chapter's pages, drawn before its name.
+    pub pages: Option<Pages>,
+    /// The chapter this row belongs to. The ones after its first show only when it is unfolded.
+    pub group: Option<usize>,
     /// Fills a bar next to the detail, in percent.
     pub bar: Option<f64>,
 }
@@ -44,12 +91,15 @@ pub struct Row {
 pub struct Panel {
     pub widget: gtk::Box,
     name: gtk::Label,
+    detail: gtk::Label,
     search: gtk::Entry,
     list: gtk::ListBox,
     rows: gtk::ScrolledWindow,
     nothing: gtk::Label,
     hint: gtk::Label,
     sections: Rc<RefCell<Vec<String>>>,
+    groups: Rc<RefCell<Vec<Option<usize>>>>,
+    unfolded: Rc<Cell<Option<usize>>>,
 }
 
 impl Panel {
@@ -59,8 +109,9 @@ impl Panel {
             .css_classes(["screen", "panel"])
             .visible(false)
             .build();
-        let (header, name, _) = header("");
-        let search = gtk::Entry::builder().placeholder_text("buscar no livro").visible(false).build();
+        let (header, name, detail) = header("");
+        let search = gtk::Entry::builder().visible(false).build();
+        follow(&search, |search| search.set_placeholder_text(Some(tr("search the book"))));
         let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
         let nothing = label("", "empty");
         nothing.set_valign(gtk::Align::Start);
@@ -81,7 +132,15 @@ impl Panel {
             let name = section(row).filter(|name| before.and_then(section) != Some(name));
             row.set_header(name.map(|name| label(name, "section")).as_ref());
         });
-        Panel { widget, name, search, list, rows, nothing, hint, sections }
+        let groups: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
+        let unfolded: Rc<Cell<Option<usize>>> = Rc::default();
+        let (of, open) = (groups.clone(), unfolded.clone());
+        list.set_filter_func(move |row| {
+            let (groups, i) = (of.borrow(), row.index() as usize);
+            let group = groups.get(i).copied().flatten();
+            group.is_none() || group == open.get() || i == 0 || groups[i - 1] != group
+        });
+        Panel { widget, name, detail, search, list, rows, nothing, hint, sections, groups, unfolded }
     }
 
     /// A short one at the bottom, that leaves the page in sight.
@@ -116,11 +175,20 @@ impl Panel {
         // GTK removes the placeholder along with the rows.
         self.list.set_placeholder(Some(&self.nothing));
         self.sections.replace(rows.iter().map(|row| row.section.clone()).collect());
+        self.groups.replace(rows.iter().map(|row| row.group).collect());
+        self.unfolded.set(None);
         for row in rows {
             let line = gtk::Box::builder().spacing(24).margin_start(24 * row.depth.min(8) as i32).build();
             let text = label("", "text");
             text.set_markup(&row.text);
             text.set_hexpand(true);
+            if row.wrap {
+                text.set_wrap(true);
+                text.set_lines(3);
+            }
+            if let Some(pages) = row.pages {
+                line.append(&pages.draw());
+            }
             line.append(&text);
             let detail = label(&row.detail, "dim");
             if let Some(percent) = row.bar {
@@ -136,6 +204,7 @@ impl Panel {
 
     pub fn show(&self, name: &str, nothing: &str, hint: &str, rows: Vec<Row>, selected: usize) {
         self.name.set_text(name);
+        self.detail.set_text("");
         self.hint.set_text(hint);
         self.search.set_visible(false);
         self.fill(nothing, rows);
@@ -167,13 +236,14 @@ impl Panel {
 
     /// Brings the last search back, to go through its results one by one.
     pub fn show_search(&self) {
-        let again = self.name.text() == "Busca" && !self.sections.borrow().is_empty();
-        self.name.set_text("Busca");
-        self.hint.set_text("enter busca e abre · / muda a busca · esc volta");
+        let again = self.name.text() == tr("Search") && !self.sections.borrow().is_empty();
+        self.name.set_text(tr("Search"));
+        self.detail.set_text("");
+        self.hint.set_text(tr("enter searches and opens · / changes the search · esc back"));
         self.search.set_visible(true);
         if !again {
             self.search.set_text("");
-            self.fill("Digite e aperte enter.", vec![]);
+            self.fill(tr("Type and press enter."), vec![]);
         }
         self.widget.set_visible(true);
         self.search.grab_focus();
@@ -181,13 +251,17 @@ impl Panel {
 
     pub fn show_results(&self, rows: Vec<Row>, limit: usize) {
         let count = rows.len();
-        self.fill("Nada encontrado.", rows);
+        self.fill(tr("Nothing found."), rows);
         self.hint.set_text(&match count {
-            0 => "enter busca · esc volta".into(),
-            count if count == limit => format!("só os primeiros {limit} trechos · enter abre · / muda a busca · esc volta"),
-            count => format!("{count} trechos · enter abre · / muda a busca · esc volta"),
+            0 => tr("enter searches · esc back").into(),
+            count if count == limit => t!("only the first {} passages · enter opens · / changes the search · esc back", limit),
+            count => t!("{} · enter opens · / changes the search · esc back", plural(count, tr("passage"), tr("passages")).unwrap_or_default()),
         });
         self.select(0);
+    }
+
+    pub fn set_detail(&self, detail: &str) {
+        self.detail.set_text(detail);
     }
 
     pub fn set_hint(&self, hint: &str) {
@@ -241,6 +315,18 @@ impl Panel {
             Key::k => gtk::DirectionType::Up,
             Key::slash if self.search.get_visible() => return Some(self.search.grab_focus()),
             Key::q => return None,
+            Key::l | Key::Right | Key::h | Key::Left => {
+                let row = self.selected();
+                let Some((row, group)) = row.and_then(|row| Some((row, self.groups.borrow().get(row).copied().flatten()?))) else {
+                    return Some(false);
+                };
+                let open = matches!(key, Key::l | Key::Right);
+                self.unfolded.set(open.then_some(group));
+                let head = self.groups.borrow().iter().position(|g| *g == Some(group)).unwrap_or(row);
+                self.list.invalidate_filter();
+                self.select(if open { row } else { head });
+                return Some(true);
+            }
             _ => return Some(false),
         };
         if self.sections.borrow().is_empty() {

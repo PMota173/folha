@@ -2,13 +2,16 @@
 
 Leitor de EPUB para Linux: simples, em um tom só, com as cores do tema do Omarchy.
 
+- **Idioma:** começa em inglês; português e espanhol ficam nos ajustes (`a`). Os textos estão em `src/words.rs`.
 - **Instalar:** `./install.sh` (precisa de Rust, GTK 4.18+ e WebKitGTK 6)
 - **Livros:** coloque os `.epub` em `~/Books`. Cada subpasta vira uma estante.
 - **Artigos:** na tela inicial, `n` guarda o artigo de um link na estante `Artigos` (precisa do `curl`).
+- **Tela inicial:** a estante. A grossura do livro é o tamanho dele e a fita desce até onde você leu; em contorno, o que está na trilha e ainda falta. Embaixo, as gavetas: `/` biblioteca, `d` destaques, `s` tempo, `n` artigo e `a` ajustes.
+- **Sumário:** `t` durante a leitura mostra cada capítulo com um quadrado por página; `l` abre as seções.
 - **Teclas:** `?` durante a leitura mostra todas.
 - **Resumo:** no fim de um capítulo lido, três frases suas (ideia, trade-off e onde já viu isso). `r` abre a qualquer hora.
 - **Obsidian:** resumos e destaques vão para a nota do livro em `Leituras/` do cofre aberto por último; artigos, para "Lidos" em `Trilha.md`. O que já estava escrito não muda.
-- **Estatísticas:** `s` mostra tempo e ritmo; ali, `r` abre a retrospectiva do mês ou do ano, e `g` guarda a imagem.
+- **Tempo:** `s` mostra quando você leu, o ritmo e em quais livros; ali, `r` abre a retrospectiva do mês ou do ano, e `g` guarda a imagem.
 - **Dicionário:** `w`, ou dois cliques numa palavra. Inglês–português, sem internet.
 - **Claude:** depois de `v`, `e` explica, `t` traduz e `c` dá um exemplo. Usa o comando `claude`, com a sua conta.
 - **Destaques:** `v` escolhe um trecho, `enter` destaca, `n` destaca com nota. Em `d`, `y` copia os do livro em Markdown.

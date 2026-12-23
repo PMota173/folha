@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::state;
+use crate::{lang::tr, state};
 
 /// A choice the reader can make about the page, and what each option means in CSS.
 struct Choice {
@@ -10,22 +10,22 @@ struct Choice {
     default: usize,
 }
 
-const CHOICES: [Choice; 4] = [
+const CHOICES: [Choice; 5] = [
     Choice {
         key: "font",
-        name: "Fonte",
+        name: "Font",
         options: &[
-            ("do livro", ""),
-            ("serifa", "'Noto Serif', serif"),
-            ("sem serifa", "'Noto Sans', sans-serif"),
+            ("the book's", ""),
+            ("serif", "'Noto Serif', serif"),
+            ("sans serif", "'Noto Sans', sans-serif"),
             ("mono", "monospace"),
-            ("máquina", "'Courier Prime', monospace"),
+            ("typewriter", "'Courier Prime', monospace"),
         ],
         default: 0,
     },
     Choice {
         key: "size",
-        name: "Tamanho",
+        name: "Size",
         options: &[
             ("14", "14px"), ("15", "15px"), ("16", "16px"), ("17", "17px"), ("18", "18px"), ("19", "19px"),
             ("20", "20px"), ("21", "21px"), ("22", "22px"), ("24", "24px"), ("26", "26px"), ("28", "28px"),
@@ -34,19 +34,22 @@ const CHOICES: [Choice; 4] = [
     },
     Choice {
         key: "margin",
-        name: "Margens",
-        options: &[("estreitas", "54rem"), ("normais", "42rem"), ("largas", "34rem")],
+        name: "Margins",
+        options: &[("narrow", "54rem"), ("normal", "42rem"), ("wide", "34rem")],
         default: 1,
     },
     Choice {
         key: "leading",
-        name: "Entrelinha",
-        options: &[("1,4", "1.4"), ("1,5", "1.5"), ("1,6", "1.6"), ("1,8", "1.8"), ("2,0", "2")],
+        name: "Line spacing",
+        options: &[("1.4", "1.4"), ("1.5", "1.5"), ("1.6", "1.6"), ("1.8", "1.8"), ("2.0", "2")],
         default: 2,
     },
+    // In the order of the words in `lang`.
+    Choice { key: "language", name: "Language", options: &[("English", ""), ("Português", ""), ("Español", "")], default: 0 },
 ];
 
 pub const SIZE: usize = 1;
+const LANGUAGE: usize = 4;
 
 /// The chosen option of each choice.
 #[derive(Clone, Copy)]
@@ -68,13 +71,22 @@ impl Settings {
         state::save_setting(file, CHOICES[choice].key, self.0[choice])
     }
 
+    pub fn language(&self) -> usize {
+        self.0[LANGUAGE]
+    }
+
     /// Name and current option of each choice.
     pub fn rows(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
-        CHOICES.iter().zip(self.0).map(|(choice, chosen)| (choice.name, choice.options[chosen].0))
+        CHOICES.iter().zip(self.0).map(|(choice, chosen)| (tr(choice.name), tr(choice.options[chosen].0)))
+    }
+
+    /// Name, options and the chosen one of each choice.
+    pub fn choices(&self) -> impl Iterator<Item = (&'static str, Vec<&'static str>, usize)> {
+        CHOICES.iter().zip(self.0).map(|(choice, chosen)| (tr(choice.name), choice.options.iter().map(|(name, _)| tr(name)).collect(), chosen))
     }
 
     pub fn css(&self) -> String {
-        let [font, size, width, leading] = std::array::from_fn(|i| CHOICES[i].options[self.0[i]].1);
+        let [font, size, width, leading, _] = std::array::from_fn(|i| CHOICES[i].options[self.0[i]].1);
         let mut css = format!(":root {{ --size: {size}; --width: {width}; --leading: {leading}; }}\n");
         if !font.is_empty() {
             // Books name fonts all over; code keeps the monospaced one.
