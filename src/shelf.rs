@@ -9,8 +9,8 @@ use crate::{lang::tr, dither::dither, epub::Epub, pen::{Canvas, Pattern, Pen}, t
 /// Board the books stand on.
 pub const BOARD: i32 = 28;
 /// Room above the books for the ribbons.
-const ABOVE: f32 = 12.0;
-const SHADOW: f32 = 10.0;
+pub const ABOVE: f32 = 12.0;
+pub const SHADOW: f32 = 10.0;
 const BOX_FRONT: i32 = 78;
 /// How long a book takes to turn, in microseconds.
 const TURN: f32 = 240_000.0;
@@ -46,14 +46,47 @@ pub struct Volume {
     target: Cell<f32>,
     turning: Cell<bool>,
     cover: RefCell<Option<gdk::Texture>>,
+    /// Height the cover was last looked for at.
+    sought: Cell<i32>,
+    loading: Cell<bool>,
 }
 
-pub fn cover_dots(path: &Path, theme: &Theme, height: i32) -> Option<gdk::Texture> {
+/// As big as fits; any width goes if it is -1.
+pub fn cover_dots(path: &Path, theme: &Theme, width: i32, height: i32) -> Option<gdk::Texture> {
     let data = Epub::open(path).ok()?.cover()?;
     let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(data));
-    let image = Pixbuf::from_stream_at_scale(&stream, -1, height, true, gio::Cancellable::NONE).ok()?;
+    let image = Pixbuf::from_stream_at_scale(&stream, width, height, true, gio::Cancellable::NONE).ok()?;
     let [dark, light] = theme.tones();
     Some(dither(&image, dark, light))
+}
+
+/// The same without holding the interface back: a big cover takes some frames to open.
+pub fn load_cover(path: &Path, width: i32, height: i32, done: impl FnOnce(Option<gdk::Texture>) + 'static) {
+    let path = path.to_owned();
+    glib::spawn_future_local(async move {
+        let cover = gio::spawn_blocking(move || cover_dots(&path, &Theme::load(), width, height)).await;
+        done(cover.ok().flatten());
+    });
+}
+
+/// A book seen from the front, with its shadow. Without a picture, its title makes the cover.
+pub fn draw_face(pen: &Pen, cover: Option<&gdk::Texture>, title: &str, author: &str, wide: f32, height: f32) {
+    let (tall, top) = (height - ABOVE, ABOVE);
+    pen.pattern(Pattern::Gray, SHADOW, top + SHADOW, wide, tall - SHADOW);
+    pen.fill(0.0, top, wide, tall, &pen.paper);
+    match cover {
+        Some(cover) => pen.snapshot.append_texture(cover, &graphene::Rect::new(0.0, top, wide, tall)),
+        None => {
+            pen.pattern(Pattern::Hatch, 0.0, top, wide, tall * 0.12);
+            pen.paragraph(title, 18.0, top + tall * 0.12 + 20.0, wide - 36.0, 6, 24.0, true);
+            pen.paragraph(author, 18.0, top + tall - 52.0, wide - 36.0, 1, 15.0, false);
+        }
+    }
+}
+
+/// How wide a cover is at some height.
+pub fn cover_width(cover: Option<&gdk::Texture>, height: f32) -> f32 {
+    cover.map_or(height * 0.7, |cover| height * cover.width() as f32 / cover.height().max(1) as f32).round()
 }
 
 /// The same book always looks the same.
@@ -64,10 +97,6 @@ fn hash(text: &str) -> usize {
 /// From 46 for a short book to 140 for a very long one.
 fn thickness(size: u64) -> f32 {
     46.0 + 94.0 * (size as f32 / 3_000_000.0).min(1.0).powf(0.6)
-}
-
-fn plain_width(height: f32) -> f32 {
-    (height * 0.7).round()
 }
 
 impl Volume {
@@ -97,6 +126,8 @@ impl Volume {
             target: Cell::new(0.0),
             turning: Cell::new(false),
             cover: RefCell::default(),
+            sought: Cell::new(0),
+            loading: Cell::new(false),
         });
         let weak = Rc::downgrade(&volume);
         volume.canvas.set_draw(move |pen, width, height| {
@@ -114,7 +145,7 @@ impl Volume {
     }
 
     fn cover_width(&self) -> f32 {
-        self.cover.borrow().as_ref().map_or(plain_width(self.height.get()), |cover| cover.width() as f32)
+        cover_width(self.cover.borrow().as_ref(), self.height.get())
     }
 
     fn fit(&self) {
@@ -129,22 +160,44 @@ impl Volume {
         self.canvas.queue_draw();
     }
 
-    fn set_height(&self, height: f32) {
+    /// The old cover stretches to the new height until one drawn for it arrives.
+    fn set_height(self: &Rc<Self>, height: f32) {
         if self.height.replace(height) != height {
-            self.cover.take();
             if self.target.get() > 0.0 {
-                self.load_cover();
+                // The first one has nothing to show meanwhile.
+                if self.sought.get() == 0 { self.load_cover_now() } else { self.load_cover() }
             }
             self.fit();
         }
     }
 
-    fn load_cover(&self) {
-        if self.cover.borrow().is_none() && !self.item.article {
-            let height = self.height.get() as i32;
-            let cover = self.item.path.as_ref().and_then(|path| cover_dots(path, &Theme::load(), height.max(1)));
-            self.cover.replace(cover);
+    /// Where to look for the cover and how tall, if it wasn't done yet.
+    fn missing_cover(&self) -> Option<(&Path, i32)> {
+        let height = self.height.get() as i32;
+        let path = self.item.path.as_deref().filter(|_| !self.item.article && !self.loading.get());
+        path.filter(|_| height > 0 && self.sought.get() != height).map(|path| (path, height))
+    }
+
+    fn load_cover_now(&self) {
+        if let Some((path, height)) = self.missing_cover() {
+            self.cover.replace(cover_dots(path, &Theme::load(), -1, height));
+            self.sought.set(height);
         }
+    }
+
+    fn load_cover(self: &Rc<Self>) {
+        let Some((path, height)) = self.missing_cover() else { return };
+        self.loading.set(true);
+        let weak = Rc::downgrade(self);
+        load_cover(path, -1, height, move |cover| {
+            let Some(volume) = weak.upgrade() else { return };
+            volume.cover.replace(cover);
+            volume.sought.set(height);
+            volume.loading.set(false);
+            volume.fit();
+            // The window may have changed size meanwhile.
+            volume.load_cover();
+        });
     }
 
     /// Turns to show the cover or the spine.
@@ -169,6 +222,9 @@ impl Volume {
             let Some(volume) = weak.upgrade() else { return glib::ControlFlow::Break };
             let now = clock.frame_time();
             let step = (now - last.replace(Some(now)).unwrap_or(now)) as f32 / TURN;
+            if volume.loading.get() && volume.sought.get() == 0 && volume.target.get() > 0.0 {
+                return glib::ControlFlow::Continue;
+            }
             let (open, target) = (volume.open.get(), volume.target.get());
             volume.open.set(if target > open { (open + step).min(target) } else { (open - step).max(target) });
             volume.fit();
@@ -262,16 +318,7 @@ impl Volume {
 
     fn draw_cover(&self, pen: &Pen, height: f32) {
         let (wide, tall, top) = (self.cover_width(), height - ABOVE, ABOVE);
-        pen.pattern(Pattern::Gray, SHADOW, top + SHADOW, wide, tall - SHADOW);
-        pen.fill(0.0, top, wide, tall, &pen.paper);
-        match &*self.cover.borrow() {
-            Some(cover) => pen.snapshot.append_texture(cover, &graphene::Rect::new(0.0, top, wide, tall)),
-            None => {
-                pen.pattern(Pattern::Hatch, 0.0, top, wide, tall * 0.12);
-                pen.paragraph(&self.item.title, 18.0, top + tall * 0.12 + 20.0, wide - 36.0, 6, 24.0, true);
-                pen.paragraph(&self.item.author, 18.0, top + tall - 52.0, wide - 36.0, 1, 15.0, false);
-            }
-        }
+        draw_face(pen, self.cover.borrow().as_ref(), &self.item.title, &self.item.author, wide, height);
         if self.item.path.is_none() {
             dashed(pen, 0.0, top, wide, tall);
         } else {
@@ -325,7 +372,7 @@ fn dashed(pen: &Pen, x: f32, y: f32, width: f32, height: f32) {
 }
 
 /// A ribbon that hangs down to where the reading is.
-fn draw_ribbon(pen: &Pen, x: f32, y: f32, width: f32, height: f32) {
+pub fn draw_ribbon(pen: &Pen, x: f32, y: f32, width: f32, height: f32) {
     let ends = |x: f32, y: f32, width: f32, height: f32| {
         [(x, y), (x + width, y), (x + width, y + height), (x + width / 2.0, y + height - width * 0.5), (x, y + height)]
     };
@@ -439,7 +486,7 @@ impl Shelf {
         self.front.set(0);
         self.fit();
         self.volumes.borrow().first().inspect(|first| {
-            first.load_cover();
+            first.load_cover_now();
             first.target.set(1.0);
             first.open.set(1.0);
             first.fit();
@@ -459,6 +506,8 @@ impl Shelf {
             shelf.upgrade().inspect(|shelf| shelf.show_front());
         });
         self.show_front();
+        // The next ones are ready when their turn comes.
+        volumes.iter().take(i + 3).skip(i.saturating_sub(2)).for_each(|volume| volume.load_cover());
     }
 
     /// Scrolls just enough for the front one to be in sight.

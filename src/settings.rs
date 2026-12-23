@@ -85,6 +85,14 @@ impl Settings {
         CHOICES.iter().zip(self.0).map(|(choice, chosen)| (tr(choice.name), choice.options.iter().map(|(name, _)| tr(name)).collect(), chosen))
     }
 
+    /// What the page is made of, to draw a sample: font, size, width and line spacing, in pixels.
+    pub fn sample(&self) -> (&'static str, f32, f32, f32) {
+        let [font, size, width, leading, _] = std::array::from_fn(|i| CHOICES[i].options[self.0[i]].1);
+        let number = |css: &str| css.trim_end_matches(char::is_alphabetic).parse::<f32>().unwrap_or(1.0);
+        let font = font.split('\'').nth(1).unwrap_or(if font.is_empty() { "Noto Serif" } else { font });
+        (font, number(size), number(size) * number(width), number(leading))
+    }
+
     pub fn css(&self) -> String {
         let [font, size, width, leading, _] = std::array::from_fn(|i| CHOICES[i].options[self.0[i]].1);
         let mut css = format!(":root {{ --size: {size}; --width: {width}; --leading: {leading}; }}\n");
@@ -115,6 +123,7 @@ mod tests {
         settings.change(0, 1, &file).unwrap();
         let css = Settings::load(&file).css();
         assert!(css.contains("--size: 28px;") && css.contains("'Noto Serif'"));
+        assert_eq!(Settings::load(&file).sample(), ("Noto Serif", 28.0, 28.0 * 42.0, 1.6));
         std::fs::remove_file(file).unwrap();
     }
 }

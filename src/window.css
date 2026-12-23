@@ -17,7 +17,7 @@ row:focus .dim, button:focus .dim { opacity: 1; }
 .header { padding: 4px 0 14px; }
 .header .name { font-weight: bold; font-size: 1.9em; }
 .status { padding: 8px 16px; }
-.screen > .status, .sheet > .status { padding: 12px 0 16px; opacity: .65; }
+.screen > .status, .sheet > .status { padding: 12px 0 16px; }
 .reading { padding: 8px 24px 14px; }
 
 progressbar, progressbar trough, progressbar progress { all: unset; min-height: 7px; min-width: 0; }
@@ -28,7 +28,18 @@ row { padding: 10px 12px; border-bottom: 1px dotted color-mix(in srgb, var(--fg)
 row:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
 row:focus { background: var(--fg); color: var(--bg); }
 
+/* The leader already takes the eye across. */
+row.led { border-bottom: none; padding: 8px 12px; }
+
 .section { font-weight: bold; padding: 18px 12px 6px; }
+
+/* A passage is read, not scanned: room around it, and the note in its margin. */
+row.passage { padding: 14px 16px 14px 4px; border-bottom: none; }
+.words { line-height: 1.3; }
+.source { font-size: .87em; padding-top: 6px; opacity: .65; }
+row:focus .source { opacity: .85; }
+.margin { font-style: italic; line-height: 1.25; padding: 0 0 0 14px; border-left: 2px solid currentColor; }
+.book { padding: 22px 0 10px; }
 
 .sheet { border-top: 2px solid var(--fg); padding: 16px 40px 0; }
 
@@ -77,4 +88,13 @@ textview:focus-within { border-color: var(--fg); }
 .drawer:focus { background: var(--fg); color: var(--bg); box-shadow: 6px 6px 0 color-mix(in srgb, var(--fg) 45%, transparent); }
 .drawer:focus .tag { border-color: var(--bg); }
 .drawer:focus .knob { background: var(--bg); }
-.hint { padding: 12px 44px 14px; opacity: .65; }
+.hint { padding: 12px 44px 14px; }
+.low .drawers { padding-bottom: 8px; }
+
+.card { padding: 6px 0 0 44px; }
+.card .name { font-weight: bold; font-size: 1.35em; padding: 18px 0 2px; }
+.card .done { padding: 0 0 14px; }
+
+.cap { border: 1px solid var(--fg); border-bottom-width: 3px; border-radius: 3px; min-width: 14px; padding: 2px 6px 0; font-weight: bold; }
+flowbox, flowboxchild { all: unset; }
+flowbox .section { padding: 14px 0 8px; }

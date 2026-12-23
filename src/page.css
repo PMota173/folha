@@ -73,6 +73,9 @@ img, svg, video {
   break-inside: avoid !important;
 }
 
+/* On a page with only a picture, the book's box for it would leave white bands at its sides. */
+body:not(:has(p, h1, h2, h3, li, table, figcaption)) img { display: block !important; width: auto !important; height: auto !important; margin-inline: auto !important; }
+
 /* Diagrams with a transparent background are drawn in black. An svg around an image is a cover. */
 img, svg:not(:has(image)) { background-color: #fff !important; }
 

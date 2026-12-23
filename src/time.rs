@@ -6,7 +6,7 @@ use gtk4::{self as gtk, glib, prelude::*};
 
 use crate::{
     lang::tr,
-    panel::{header, label},
+    panel::{header, hint, label},
     epub::Part,
     pen::{Canvas, Pattern, Pen, Side},
     poster::{days_in, plural},
@@ -286,13 +286,13 @@ impl Time {
         self.piece.set(0);
         let name = report::period_name(period);
         self.name.set_text(&(name[..1].to_uppercase() + &name[1..]));
-        let tab = |name: &str, key: &str, on: bool| if on { format!("<b><u>{name}</u></b>") } else { format!("{key} {name}") };
+        let tab = |name: &str, key: &str, on: bool| if on { format!("<b>[{name}]</b>") } else { format!("<b>{key}</b> {name}") };
         self.tabs.set_markup(&[
             tab(tr("month"), "m", matches!(period, Period::Month(..))),
             tab(tr("year"), "a", matches!(period, Period::Year(_))),
             tab(tr("all"), "t", period == Period::Always),
         ].join("   "));
-        self.hint.set_text(tr("h l change the period · j k choose the book · enter opens · r review · esc back"));
+        self.hint.set_markup(&hint(tr("h l change the period · j k choose the book · enter opens · r review · esc back")));
         self.present(&name, false);
     }
 
@@ -307,7 +307,7 @@ impl Time {
         self.piece.set(0);
         self.name.set_text(title);
         self.tabs.set_text(&left.map_or(String::new(), |left| t!("~{} to the end", duration(left))));
-        self.hint.set_text(tr("j k choose the chapter · esc back"));
+        self.hint.set_markup(&hint(tr("j k choose the chapter · esc back")));
         self.present(title, true);
     }
 

@@ -5,7 +5,7 @@ use serde_json::Value;
 use webkit6::{NetworkSession, PolicyDecisionType, UserContentInjectedFrames, UserScript,
     UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebContext, WebView, prelude::*};
 
-use crate::{lang::tr, assistant::{self, Question}, dictionary, epub::{Epub, Heading, Part, parts}, log::{self, Clock}, panel::{Pages, Panel, Row, label}, pen::Canvas, ruler, settings::Settings, state::{self, Highlight, Mark}, stats, theme::Theme};
+use crate::{lang::tr, assistant::{self, Question}, dictionary, epub::{Epub, Heading, Part, parts}, log::{self, Clock}, panel::{Pages, Panel, Row, hint, label}, pen::Canvas, ruler, settings::Settings, state::{self, Highlight, Mark}, stats, theme::Theme};
 
 /// More than this and the search words are too common to help.
 const MAX_HITS: usize = 300;
@@ -295,9 +295,9 @@ impl Reader {
     fn show_panel(&self, name: &str, nothing: &str, rows: Vec<Row>, targets: Vec<Target>, selected: usize) {
         // Otherwise the selection could walk into the page underneath.
         self.layout.set_can_focus(false);
-        let hint = if targets.is_empty() { tr("esc back") } else { tr("enter opens · esc back") };
+        let keys = if targets.is_empty() { tr("esc back") } else { tr("enter opens · esc back") };
         self.targets.replace(targets);
-        self.panel.show(name, nothing, hint, rows, selected);
+        self.panel.show(name, nothing, keys, rows, selected);
     }
 
     fn choose(self: &Rc<Self>) {
@@ -588,33 +588,19 @@ impl Reader {
     }
 
     fn show_keys(&self) {
-        let keys = [
-            ("Pages", "j  space", "next"),
-            ("Pages", "k", "previous"),
-            ("Pages", "backspace", "back to before the jump"),
-            ("Go to", "t", "contents, with the pages of each chapter"),
-            ("Go to", "/", "search the book"),
-            ("Go to", "b", "bookmarks"),
-            ("Go to", "d", "highlights"),
-            ("Keep", "m", "bookmark the page or remove it"),
-            ("Keep", "v", "pick a passage to highlight"),
-            ("Keep", "r", "chapter summary"),
-            ("Understand", "w", "dictionary (or double-click a word)"),
-            ("Understand", "v e", "explain the passage with Claude"),
-            ("Understand", "v t", "translate the passage with Claude"),
-            ("Understand", "v c", "code example from Claude"),
-            ("See", "s", "time and pace in this book"),
-            ("Appearance", "a", "settings"),
-            ("Appearance", "+  −", "text size"),
-            ("Leave", "esc", "home"),
-            ("Leave", "q", "quit"),
-        ];
-        let row = |(section, key, action): (&'static str, &'static str, &'static str)| Row {
-            text: format!("{:<14}{}", tr(key), tr(action)),
-            section: tr(section).into(),
-            ..Row::default()
-        };
-        self.show_panel(tr("Keys"), "", keys.into_iter().map(row).collect(), vec![], 0);
+        self.layout.set_can_focus(false);
+        self.targets.take();
+        self.panel.show_keys(tr("Keys"), tr("esc back"), &[
+            ("Pages", &[("j  space", "next"), ("k", "previous"), ("backspace", "back to before the jump")]),
+            ("Go to", &[("t", "contents, with the pages of each chapter"), ("/", "search the book"), ("b", "bookmarks"), ("d", "highlights")]),
+            ("Keep", &[("m", "bookmark the page or remove it"), ("v", "pick a passage to highlight"), ("r", "chapter summary")]),
+            ("Understand", &[
+                ("w", "dictionary (or double-click a word)"), ("v e", "explain the passage with Claude"),
+                ("v t", "translate the passage with Claude"), ("v c", "code example from Claude"),
+            ]),
+            ("Appearance", &[("a", "settings"), ("+  −", "text size"), ("s", "time and pace in this book")]),
+            ("Leave", &[("esc", "home"), ("q", "quit")]),
+        ]);
     }
 
     fn toggle_mark(&self) {
@@ -796,7 +782,7 @@ impl Reader {
         self.left.set_text(&self.time_left.get().map_or(String::new(), |left| t!("~{} left", stats::duration(left.max(60.0)))));
         if self.choosing.get() {
             self.status.set_text("");
-            self.place.set_text(tr("j k choose · J K extend · enter highlights · n note · e explains · t translates · c example"));
+            self.place.set_markup(&hint(tr("j k choose · J K extend · enter highlights · n note · e explains · t translates · c example")));
         } else if !self.notice.borrow().is_empty() {
             self.place.set_text(&self.notice.borrow());
         } else if page.section.is_empty() {

@@ -1,6 +1,6 @@
 //! The home: the shelf, what is known about the thing in hand, and the drawers.
 
-use std::{cell::{Cell, RefCell}, collections::HashMap, path::PathBuf, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::HashMap, path::{Path, PathBuf}, rc::Rc};
 
 use gtk4::{self as gtk, gdk, glib, prelude::*};
 
@@ -9,7 +9,7 @@ use crate::{
     app::shelf_name,
     epub::{self, Epub},
     library::{self, Entry},
-    panel::{label, named},
+    panel::{self, label, named},
     pen::Canvas,
     poster::plural,
     report,
@@ -202,13 +202,15 @@ impl Home {
         }
         if width < NARROW { self.widget.add_css_class("narrow") } else { self.widget.remove_css_class("narrow") }
         self.article.set_text(tr(if width >= NARROW { NAMES[3].0 } else { "Save" }));
-        self.hint.set_visible(height >= SHORT - 120);
+        let low = height < SHORT - 120;
+        self.hint.set_visible(!low);
+        if low { self.widget.add_css_class("low") } else { self.widget.remove_css_class("low") }
     }
 
     /// Forgets the covers too, when `again`.
     pub fn fill(self: &Rc<Self>, facts: Facts, again: bool) {
         self.date.set_text(&today());
-        let path_is_article = |path: &std::path::Path| {
+        let path_is_article = |path: &Path| {
             facts.entries.iter().zip(&facts.is_article).any(|(entry, article)| *article && entry.path == path)
         };
         let item = |entry: Entry| Item {
@@ -258,6 +260,10 @@ impl Home {
                     other.upgrade().inspect(|home| home.open(i));
                 },
             );
+            // Without the focus, as in a window opened behind another, nobody would say what is in hand.
+            if !self.in_drawers.get() {
+                self.about_volume(0);
+            }
         }
     }
 
@@ -271,6 +277,31 @@ impl Home {
     /// Back to the books, on the last one read.
     pub fn reset(&self) {
         self.in_drawers.set(false);
+    }
+
+    /// The book's chapters, to draw it to scale.
+    pub fn chapters(&self, path: &Path) -> Rc<Vec<Block>> {
+        if let Some(blocks) = self.chapters.borrow().get(path) {
+            return blocks.clone();
+        }
+        let blocks = Rc::new(Epub::open(path).map_or(vec![], |mut book| {
+            let headings = book.contents();
+            ruler::blocks(&book, &epub::parts(&book.title, &headings, book.spine.len()))
+        }));
+        self.chapters.borrow_mut().insert(path.to_owned(), blocks.clone());
+        blocks
+    }
+
+    /// Chapters of a book and what was done with it: how much was read, in how long, and what was kept.
+    pub fn about_book(&self, entry: &Entry) -> (Rc<Vec<Block>>, String) {
+        let facts = self.facts.borrow();
+        let seconds: f64 = facts.readings.iter().filter(|r| r.book == entry.key).map(|r| r.seconds).sum();
+        let done = [
+            Some(entry.percent.map_or_else(|| tr("new").into(), |percent| format!("{percent:.0}% {}", tr("read")))),
+            (seconds >= 60.0).then(|| stats::duration(seconds)),
+            plural(facts.state.highlights(&entry.key).len(), tr("highlight"), tr("highlights")),
+        ];
+        (self.chapters(&entry.path), done.into_iter().flatten().collect::<Vec<_>>().join(" · "))
     }
 
     fn open(&self, i: usize) {
@@ -322,6 +353,10 @@ impl Home {
         self.under_right.set_text(under_right);
     }
 
+    fn set_hint(&self, hint: &str) {
+        self.hint.set_markup(&panel::hint(hint));
+    }
+
     fn write_text(&self, text: &str) {
         self.text.set_text(text);
         self.more.set_visible_child_name("text");
@@ -332,26 +367,16 @@ impl Home {
         let Some(path) = &item.path else {
             self.write(&item.title, tr("on your list"), if item.article { tr("enter downloads it into the box") } else { tr("not in ~/Books yet") }, "");
             self.write_text("");
-            return self.hint.set_text(tr("← → books · ↓ drawers · q quits"));
+            return self.set_hint(tr("← → books · ↓ drawers · q quits"));
         };
-        self.hint.set_text(tr("enter opens · ← → books · ↓ drawers · q quits"));
+        self.set_hint(tr("enter opens · ← → books · ↓ drawers · q quits"));
         let facts = self.facts.borrow();
-        let known = self.chapters.borrow().get(path).cloned();
-        let mut book = None;
-        let blocks = known.unwrap_or_else(|| {
-            book = Epub::open(path).ok();
-            let blocks = Rc::new(book.as_mut().map_or(vec![], |book| {
-                let headings = book.contents();
-                ruler::blocks(book, &epub::parts(&book.title, &headings, book.spine.len()))
-            }));
-            self.chapters.borrow_mut().insert(path.clone(), blocks.clone());
-            blocks
-        });
+        let blocks = self.chapters(path);
         let percent = item.percent.unwrap_or(0.0);
         let current = blocks.iter().find(|block| (block.start..block.end).contains(&percent)).filter(|_| item.percent.is_some());
         let left = current.zip(stats::pace(&facts.readings, Some(&item.key))).and_then(|(block, pace)| {
             // Words by size: opening every file for this would hold the shelf back.
-            let mut book = book.or_else(|| Epub::open(path).ok())?;
+            let mut book = Epub::open(path).ok()?;
             let chapter = facts.state.position(&item.key).chapter.min(book.spine.len() - 1);
             let density = book.words(chapter) as f64 / book.sizes[chapter].max(1) as f64;
             let words = density * item.size as f64 * (block.end - percent) / 100.0;
@@ -370,7 +395,7 @@ impl Home {
     }
 
     fn about_drawer(&self, i: usize) {
-        self.hint.set_text(tr("enter opens the drawer · ← → drawers · ↑ books · q quits"));
+        self.set_hint(tr("enter opens the drawer · ← → drawers · ↑ books · q quits"));
         let facts = self.facts.borrow();
         let detail = self.drawers[i].detail.text();
         match i {

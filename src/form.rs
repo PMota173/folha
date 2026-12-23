@@ -1,6 +1,6 @@
 use gtk4::{self as gtk, prelude::*};
 
-use crate::{panel::{header, label, named}, state::{Highlight, Summary}};
+use crate::{panel::{header, label, named, named_hint}, state::{Highlight, Summary}};
 
 /// Quotes shown next to the summary; more would push the fields off the screen.
 const QUOTES: usize = 4;
@@ -38,7 +38,7 @@ impl Form {
         let scroll = gtk::ScrolledWindow::builder().child(&body).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
         widget.append(&header("Summary").0);
         widget.append(&scroll);
-        widget.append(&named("enter goes to the next one and saves on the last · esc skips", "status"));
+        widget.append(&named_hint("enter goes to the next one and saves on the last · esc skips"));
         Form { widget, chapter, quotes, fields }
     }
 

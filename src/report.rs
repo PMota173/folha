@@ -1,5 +1,7 @@
 //! Numbers and periods in words.
 
+use gtk4::glib;
+
 use crate::{lang::{self, tr}, stats::{Period, Totals}};
 
 const MONTHS: [[&str; 12]; 3] = [
@@ -28,6 +30,17 @@ pub fn period_name(period: Period) -> String {
         Period::Month(year, month) => lang::pick(["{} {}", "{} de {}", "{} de {}"]).replacen("{}", self::month(month), 1).replacen("{}", &year.to_string(), 1),
         Period::Year(year) => year.to_string(),
         Period::Always => tr("since the beginning").into(),
+    }
+}
+
+/// The day of a moment in Unix seconds, with the year if it isn't this one.
+pub fn day(at: u64) -> String {
+    let Ok(day) = glib::DateTime::from_unix_local(at as i64) else { return String::new() };
+    let (number, month) = (day.day_of_month(), month(day.month()));
+    let text = lang::pick([format!("{month} {number}"), format!("{number} de {month}"), format!("{number} de {month}")]);
+    match glib::DateTime::now_local() {
+        Ok(now) if now.year() == day.year() => text,
+        _ => text + lang::pick([", ", " de ", " de "]) + &day.year().to_string(),
     }
 }
 

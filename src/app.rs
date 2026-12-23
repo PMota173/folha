@@ -5,14 +5,16 @@ use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 use crate::{
     lang::{self, follow, tr},
     article::{self, SHELF},
+    card::Card,
     epub::{self, Epub},
     form::Form,
     home::{Act, Facts, Home, Quote, Step},
     library::{self, Entry},
     log, markdown,
-    panel::{Panel, Row, header, label, named},
+    panel::{self, Panel, Row, header, hint, label, leader, named_hint},
     pen::{Canvas, Pattern},
     poster::{self, Poster},
+    quotes::{Book, Quotes},
     reader::{Ask, Reader},
     report,
     settings::{self, Settings},
@@ -36,6 +38,7 @@ pub struct App {
     picture: gtk::Picture,
     poster_hint: gtk::Label,
     list: gtk::ListBox,
+    card: Rc<Card>,
     nothing: gtk::Label,
     search: gtk::Entry,
     problem: gtk::Label,
@@ -44,7 +47,10 @@ pub struct App {
     reader: RefCell<Option<Rc<Reader>>>,
     settings: Cell<Settings>,
     sheet: Panel,
+    /// A piece of a page as the settings make it.
+    sample: Canvas,
     highlights: Panel,
+    quotes: Rc<Quotes>,
     /// What the highlights panel shows, and the row waiting for a second `x`.
     kept: RefCell<Vec<Kept>>,
     dropping: Cell<Option<usize>>,
@@ -64,6 +70,10 @@ pub struct App {
 pub fn shelf_name(shelf: &str) -> &str {
     if shelf == article::SHELF { tr("Articles") } else { shelf }
 }
+
+/// Height of the sample page in the settings.
+const SAMPLE: i32 = 150;
+const SAMPLE_TEXT: &str = "A book is a quiet room. You leave it in the middle of a sentence and, when you come back, the light is still on, the chair is where it was, and the next word is waiting for you as if no time had gone by at all.";
 
 /// How long a quote rests before it comes back.
 const REST: u64 = 3 * 24 * 60 * 60;
@@ -176,10 +186,26 @@ impl App {
         follow(&nothing, |nothing| nothing.set_text(tr("No books found.")));
         let books = scrolled(&list);
         books.set_vexpand(true);
+        let card = Card::new();
+        let both = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        both.append(&books);
+        both.append(&card.widget);
+        books.set_hexpand(true);
+        // Unseen: it only hears of the window's size, to give the card's room back to the list.
+        let room = Canvas::new(-1, 0);
+        let (weak, screen) = (Rc::downgrade(&card), shelves.downgrade());
+        room.connect_resized(move |width, _| {
+            let (weak, screen) = (weak.clone(), screen.clone());
+            // Sizes can't change in the middle of handing them out.
+            glib::idle_add_local_once(move || {
+                weak.upgrade().zip(screen.upgrade()).inspect(|(card, screen)| card.fit(width, screen.height()));
+            });
+        });
         shelves.append(&header("Library").0);
         shelves.append(&search);
-        shelves.append(&books);
-        shelves.append(&named("enter opens · / search · n article · esc back · q quits", "status"));
+        shelves.append(&room);
+        shelves.append(&both);
+        shelves.append(&named_hint("enter opens · / search · n article · esc back · q quits"));
 
         let problem = gtk::Label::builder().wrap(true).css_classes(["empty"]).focusable(true).build();
         let stack = gtk::Stack::new();
@@ -194,7 +220,11 @@ impl App {
             .build();
 
         let sheet = Panel::sheet();
+        let sample = Canvas::new(-1, SAMPLE);
+        sample.set_overflow(gtk::Overflow::Hidden);
+        sheet.widget.insert_child_after(&sample, sheet.widget.first_child().as_ref());
         let highlights = Panel::new();
+        let quotes = Quotes::new(&highlights);
         let note = gtk::Entry::builder().hexpand(true).build();
         let prompt = vertical("sheet");
         prompt.set_valign(gtk::Align::End);
@@ -216,7 +246,7 @@ impl App {
         window.set_child(Some(&layers));
 
         let this = Rc::new(App {
-            window, stack, home, time, list, nothing, search, problem, sheet, highlights, prompt, note,
+            window, stack, home, time, list, card, nothing, search, problem, sheet, sample, highlights, quotes, prompt, note,
             form, poster, picture, poster_hint,
             period: Cell::new(Period::this_month()),
             settings: Cell::new(settings),
@@ -261,8 +291,13 @@ impl App {
             let header = name.map(|name| label(if name.is_empty() { "~/Books" } else { shelf_name(&name) }, "section"));
             row.set_header(header.as_ref());
         });
-        let list = self.list.clone();
-        self.search.connect_changed(move |_| list.invalidate_filter());
+        let weak = Rc::downgrade(self);
+        self.search.connect_changed(move |_| {
+            let Some(app) = weak.upgrade() else { return };
+            app.list.invalidate_filter();
+            // While typing, the one that enter would go to.
+            app.first_match().inspect(|row| app.show_card(row));
+        });
         let weak = Rc::downgrade(self);
         self.search.connect_activate(move |_| {
             weak.upgrade().inspect(|app| app.focus_first_match());
@@ -401,26 +436,34 @@ impl App {
         }
         self.entries.replace(entries);
 
+        // The row in use is about to go, and the focus with it.
+        let focused = self.list.focus_child().and_downcast::<gtk::ListBoxRow>().map(|row| row.index());
         self.list.remove_all();
         // GTK removes the placeholder along with the rows.
         self.list.set_placeholder(Some(&self.nothing));
-        // Keeps the bars one under the other.
-        let authors = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
         for entry in &*self.entries.borrow() {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
-            let title = label(&entry.title, "title");
-            title.set_hexpand(true);
-            row.append(&title);
+            let text = label("", "text");
+            let [title, author] = [&entry.title, entry.error.as_ref().unwrap_or(&entry.author)].map(|text| glib::markup_escape_text(text));
+            text.set_markup(&format!("<b>{title}</b>  <span alpha='75%'>{author}</span>"));
+            row.append(&text);
+            row.append(&leader());
             row.append(&length(entry));
-            let author = label(entry.error.as_deref().unwrap_or(&entry.author), "dim");
-            if entry.error.is_none() {
-                authors.add_widget(&author);
-            }
-            row.append(&author);
             let read = if entry.error.is_some() { tr("error").into() } else { progress(entry.percent) };
             let read = gtk::Label::builder().label(read).width_chars(5).xalign(1.0).build();
             row.append(&read);
+            let row = gtk::ListBoxRow::builder().child(&row).css_classes(["led"]).build();
+            let weak = Rc::downgrade(self);
+            row.connect_has_focus_notify(move |row| {
+                weak.upgrade().filter(|_| row.has_focus()).inspect(|app| app.show_card(row));
+            });
             self.list.append(&row);
+        }
+        if let Some(focused) = focused {
+            let last = self.entries.borrow().len() as i32 - 1;
+            self.list.row_at_index(focused.min(last)).inspect(|row| {
+                row.grab_focus();
+            });
         }
     }
 
@@ -445,11 +488,21 @@ impl App {
         self.focus_first_match();
     }
 
+    fn first_match(&self) -> Option<gtk::ListBoxRow> {
+        (0..).map_while(|i| self.list.row_at_index(i)).find(|row| row.is_child_visible())
+    }
+
     fn focus_first_match(&self) {
-        let mut rows = (0..).map_while(|i| self.list.row_at_index(i));
-        rows.find(|row| row.is_child_visible()).inspect(|row| {
+        self.first_match().inspect(|row| {
             row.grab_focus();
         });
+    }
+
+    fn show_card(&self, row: &gtk::ListBoxRow) {
+        if let Some(entry) = self.entries.borrow().get(row.index() as usize) {
+            let (blocks, done) = self.home.about_book(entry);
+            self.card.show(entry, blocks, &done);
+        }
     }
 
     /// Whether there was one open.
@@ -608,7 +661,8 @@ impl App {
             self.linking.set(false);
             self.highlights.widget.set_can_focus(true);
             if self.highlights.is_open() {
-                return self.highlights.focus();
+                // On the same passage: the next key may delete it.
+                return self.highlights.select(self.quotes.chosen());
             }
         } else if self.form.is_open() {
             self.form.widget.set_visible(false);
@@ -636,11 +690,28 @@ impl App {
     fn show_settings(self: &Rc<Self>, selected: usize) {
         let row = |(name, options, chosen): (&str, Vec<&str>, usize)| {
             let options = options.iter().enumerate();
-            let options = options.map(|(i, option)| if i == chosen { format!("<b><u>{option}</u></b>") } else { (*option).into() });
-            Row { text: format!("<b>{name:<14}</b>{}", options.collect::<Vec<_>>().join("  ")), ..Row::default() }
+            let options = options.map(|(i, option)| if i == chosen { format!("<b>[{option}]</b>") } else { format!(" {option} ") });
+            Row { text: format!("<b>{name:<14}</b>{}", options.collect::<Vec<_>>().join(" ")), ..Row::default() }
         };
         let rows = self.settings.get().choices().map(row).collect();
         self.cover_up(true);
+        // With a book open, its page is the sample.
+        self.sample.set_visible(self.reader.borrow().is_none() && self.window.height() >= 700);
+        let (font, size, width, leading) = self.settings.get().sample();
+        self.sample.set_draw(move |pen, room, height| {
+            let page = pen.layout(tr(SAMPLE_TEXT), size / pen.scale, false);
+            let mut description = page.font_description().unwrap_or_default();
+            description.set_family(font);
+            page.set_font_description(Some(&description));
+            // Pango multiplies the font's own line, and CSS the size of the letters.
+            page.set_line_spacing(leading * size / page.pixel_size().1.max(1) as f32);
+            let width = width.min(room);
+            page.set_width((width * gtk::pango::SCALE as f32) as i32);
+            page.set_wrap(gtk::pango::WrapMode::WordChar);
+            page.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            page.set_height(-((height / (size * leading)) as i32).max(1));
+            pen.put(&page, (room - width) / 2.0, 0.0, &pen.ink);
+        });
         self.sheet.show(tr("Settings"), "", tr("j k choose · h l change · esc closes"), rows, selected);
     }
 
@@ -689,27 +760,22 @@ impl App {
                 books.flat_map(|e| of_book(e.key.clone(), e.title.clone(), e.path.clone())).collect()
             }
         };
-        let rows: Vec<Row> = kept
-            .iter()
-            .map(|Kept { title, highlight, .. }| {
-                let text = highlight.text.split_whitespace().collect::<Vec<_>>().join(" ");
-                let note = Some(&highlight.note).filter(|note| !note.is_empty());
-                let note = note.map(|note| format!("\n<i>{}</i>", glib::markup_escape_text(note))).unwrap_or_default();
-                Row {
-                    text: format!("{}{note}", glib::markup_escape_text(&text)),
-                    detail: format!("{:.0}%", highlight.percent),
-                    section: title.clone(),
-                    wrap: true,
-                    ..Row::default()
-                }
-            })
-            .collect();
+        let mut books: Vec<Book> = vec![];
+        for (i, Kept { key, title, path, highlight }) in kept.iter().enumerate() {
+            if i == 0 || kept[i - 1].key != *key {
+                let percent = state.position(key).percent.unwrap_or(0.0);
+                books.push(Book { title: title.clone(), blocks: self.home.chapters(path), percent, highlights: vec![] });
+            }
+            books.last_mut().expect("the first one starts a book").highlights.push(highlight.clone());
+        }
+        let rows = self.quotes.rows(books);
         self.kept.replace(kept);
         self.dropping.set(None);
         self.cover_up(true);
         let nothing = tr("No highlights yet. While reading, v picks a passage and enter highlights it.");
         let count = poster::plural(rows.len(), tr("passage"), tr("passages")).unwrap_or_default();
-        self.highlights.show(tr("Highlights"), nothing, tr(HIGHLIGHT_KEYS), rows, selected);
+        let keys = if rows.is_empty() { "esc back" } else { HIGHLIGHT_KEYS };
+        self.highlights.show(tr("Highlights"), nothing, tr(keys), rows, selected);
         self.highlights.set_detail(&count);
     }
 
@@ -886,14 +952,14 @@ impl App {
         self.poster.set_visible(true);
         self.picture.set_paintable(gdk::Paintable::NONE);
         if totals.pages == 0 {
-            return self.poster_hint.set_text(&t!("nothing read: {} · h l change the period · esc back", report::period_name(period)));
+            return self.poster_hint.set_markup(&hint(&t!("nothing read: {} · h l change the period · esc back", report::period_name(period))));
         }
         let state = state::load(&state::file()).unwrap_or_default();
         let theme = Theme::load();
         let entries = self.entries.borrow();
         let entry = |key: &str| entries.iter().find(|e| e.key == key);
         let covers = totals.books.iter().take(4).map(|book| {
-            (book.title.clone(), entry(&book.key).and_then(|e| cover_dots(&e.path, &theme, poster::COVER_HEIGHT)))
+            (book.title.clone(), entry(&book.key).and_then(|e| cover_dots(&e.path, &theme, -1, poster::COVER_HEIGHT)))
         }).collect();
         let articles = totals.books.iter().filter(|book| entry(&book.key).is_some_and(|e| article_address(&e.path, &e.key).is_some())).count();
         // The reader's own words first; then the last thing highlighted.
@@ -908,7 +974,7 @@ impl App {
         let quote = quote.map(|(_, text, title)| (text.split_whitespace().collect::<Vec<_>>().join(" "), title));
         let page = Poster { period, totals, articles, covers, quote };
         self.picture.set_paintable(poster::draw(&self.window, &theme, &page).as_ref());
-        self.poster_hint.set_text(tr("g saves the image · h l change the period · m month · a year · esc back"));
+        self.poster_hint.set_markup(&hint(tr("g saves the image · h l change the period · m month · a year · esc back")));
     }
 
     fn keep_poster(&self) {
@@ -934,7 +1000,7 @@ impl App {
     fn ask(&self, what: &str, text: &str, hint: &str) {
         self.note.set_placeholder_text(Some(what));
         self.note.set_text(text);
-        self.prompt_hint.set_text(hint);
+        self.prompt_hint.set_markup(&panel::hint(hint));
         self.stack.set_can_focus(false);
         self.highlights.widget.set_can_focus(false);
         self.prompt.set_visible(true);

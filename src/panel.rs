@@ -13,6 +13,51 @@ pub fn label(text: &str, class: &str) -> gtk::Label {
         .build()
 }
 
+/// A line of keys at the foot of a screen, in the chosen language.
+pub fn named_hint(text: &'static str) -> gtk::Label {
+    let label = label("", "status");
+    follow(&label, move |label| label.set_markup(&hint(tr(text))));
+    label
+}
+
+/// Marks the keys in a hint like "enter opens · j k choose", and leaves the words quieter.
+pub fn hint(text: &str) -> String {
+    const NAMES: [&str; 8] = ["enter", "esc", "/", "←", "→", "↑", "↓", "?"];
+    let is_key = |word: &str| NAMES.contains(&word) || (word.len() == 1 && word.chars().all(|c| c.is_ascii_alphabetic()));
+    let part = |part: &str| {
+        let words: Vec<_> = part.split(' ').collect();
+        let keys = words.iter().take_while(|word| is_key(word)).count();
+        // In Portuguese and Spanish these are words too: "a nota mudou enquanto eu salvava".
+        let sentence = keys == 1 && ["a", "e", "o", "y"].contains(&words[0]) && words.len() > 4;
+        let keys = if sentence { 0 } else { keys };
+        let [keys, words] = [&words[..keys], &words[keys..]].map(|words| glib::markup_escape_text(&words.join(" ")));
+        match (keys.is_empty(), words.is_empty()) {
+            (true, _) => format!("<span alpha='65%'>{words}</span>"),
+            (_, true) => format!("<b>{keys}</b>"),
+            _ => format!("<b>{keys}</b> <span alpha='65%'>{words}</span>"),
+        }
+    };
+    text.split(" · ").map(part).collect::<Vec<_>>().join("<span alpha='40%'> · </span>")
+}
+
+/// Dots that lead the eye across, as in a printed table of contents.
+pub fn leader() -> Canvas {
+    let leader = Canvas::new(24, 12);
+    leader.set_hexpand(true);
+    leader.set_valign(gtk::Align::Center);
+    leader.set_draw(|pen, width, _| pen.dotted(0.0, 9.0, width));
+    leader
+}
+
+/// A key as it is on the keyboard. Two spaces separate keys that do the same, and one the keys of a sequence.
+fn caps(keys: &str) -> gtk::Box {
+    let caps = gtk::Box::builder().spacing(6).valign(gtk::Align::Start).build();
+    for key in keys.split(' ').filter(|key| !key.is_empty()) {
+        caps.append(&label(key, "cap"));
+    }
+    caps
+}
+
 /// How much of a progress bar to fill. GTK draws an empty one several times thicker, and refuses more than 1.
 pub fn filled(percent: f64) -> f64 {
     (percent / 100.0).clamp(0.001, 1.0)
@@ -48,8 +93,8 @@ pub struct Pages {
 
 impl Pages {
     fn draw(self) -> Canvas {
-        const SIDE: f32 = 13.0;
-        const STEP: f32 = 16.0;
+        const SIDE: f32 = 10.0;
+        const STEP: f32 = 13.0;
         let canvas = Canvas::new((self.count as f32 * STEP) as i32, SIDE as i32);
         canvas.set_valign(gtk::Align::Center);
         canvas.set_draw(move |pen, _, _| {
@@ -59,7 +104,7 @@ impl Pages {
                 if read { pen.block(x, 0.0, SIDE, SIDE) } else { pen.frame(x, 0.0, SIDE, SIDE, 1.0) }
                 let ink = if read { &pen.paper } else { &pen.ink };
                 if self.highlights.contains(&page) {
-                    pen.fill(x + 4.0, 4.0, SIDE - 8.0, SIDE - 8.0, ink);
+                    pen.fill(x + 3.0, 3.0, SIDE - 6.0, SIDE - 6.0, ink);
                 } else if self.figures.contains(&page) {
                     pen.shape(&[(x + 2.0, SIDE - 2.0), (x + SIDE - 2.0, SIDE - 2.0), (x + SIDE - 2.0, 2.0)], ink);
                 }
@@ -77,8 +122,8 @@ pub struct Row {
     pub depth: usize,
     /// Rows in a sequence with the same section share one heading.
     pub section: String,
-    /// Uses up to three lines.
-    pub wrap: bool,
+    /// Drawn elsewhere, in place of all the rest.
+    pub body: Option<gtk::Widget>,
     /// A chapter's pages, drawn before its name.
     pub pages: Option<Pages>,
     /// The chapter this row belongs to. The ones after its first show only when it is unfolded.
@@ -100,7 +145,13 @@ pub struct Panel {
     sections: Rc<RefCell<Vec<String>>>,
     groups: Rc<RefCell<Vec<Option<usize>>>>,
     unfolded: Rc<Cell<Option<usize>>>,
+    heads: Rc<RefCell<Option<Head>>>,
+    focused: Rc<RefCell<Option<Focused>>>,
 }
+
+/// Draws what goes over a section, from its first row.
+type Head = Box<dyn Fn(usize) -> Option<gtk::Widget>>;
+type Focused = Box<dyn Fn(usize)>;
 
 impl Panel {
     pub fn new() -> Self {
@@ -126,11 +177,17 @@ impl Panel {
 
         let sections: Rc<RefCell<Vec<String>>> = Rc::default();
         let names = sections.clone();
+        let heads: Rc<RefCell<Option<Head>>> = Rc::default();
+        let drawn = heads.clone();
         list.set_header_func(move |row, before| {
             let names = names.borrow();
             let section = |row: &gtk::ListBoxRow| names.get(row.index() as usize).filter(|name| !name.is_empty());
             let name = section(row).filter(|name| before.and_then(section) != Some(name));
-            row.set_header(name.map(|name| label(name, "section")).as_ref());
+            let head = name.map(|name| {
+                let drawn = drawn.borrow().as_ref().and_then(|head| head(row.index() as usize));
+                drawn.unwrap_or_else(|| label(name, "section").upcast())
+            });
+            row.set_header(head.as_ref());
         });
         let groups: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
         let unfolded: Rc<Cell<Option<usize>>> = Rc::default();
@@ -140,7 +197,7 @@ impl Panel {
             let group = groups.get(i).copied().flatten();
             group.is_none() || group == open.get() || i == 0 || groups[i - 1] != group
         });
-        Panel { widget, name, detail, search, list, rows, nothing, hint, sections, groups, unfolded }
+        Panel { widget, name, detail, search, list, rows, nothing, hint, sections, groups, unfolded, heads, focused: Rc::default() }
     }
 
     /// A short one at the bottom, that leaves the page in sight.
@@ -155,6 +212,15 @@ impl Panel {
 
     pub fn connect_chosen(&self, chosen: impl Fn(usize) + 'static) {
         self.list.connect_row_activated(move |_, row| chosen(row.index() as usize));
+    }
+
+    pub fn set_heads(&self, head: impl Fn(usize) -> Option<gtk::Widget> + 'static) {
+        self.heads.replace(Some(Box::new(head)));
+    }
+
+    /// Hears of the rows with a body of their own that get the focus.
+    pub fn connect_focused(&self, focused: impl Fn(usize) + 'static) {
+        self.focused.replace(Some(Box::new(focused)));
     }
 
     pub fn connect_search(&self, search: impl Fn(&str) + 'static) {
@@ -177,19 +243,32 @@ impl Panel {
         self.sections.replace(rows.iter().map(|row| row.section.clone()).collect());
         self.groups.replace(rows.iter().map(|row| row.group).collect());
         self.unfolded.set(None);
-        for row in rows {
+        // Every chapter's squares start at the same place.
+        let squares = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
+        for (i, row) in rows.into_iter().enumerate() {
+            if let Some(body) = row.body {
+                self.list.append(&body);
+                if let Some(row) = body.parent() {
+                    row.add_css_class("passage");
+                    let focused = self.focused.clone();
+                    row.connect_has_focus_notify(move |row| {
+                        focused.borrow().iter().filter(|_| row.has_focus()).for_each(|focused| focused(i));
+                    });
+                }
+                continue;
+            }
+            let led = row.pages.is_some();
             let line = gtk::Box::builder().spacing(24).margin_start(24 * row.depth.min(8) as i32).build();
             let text = label("", "text");
             text.set_markup(&row.text);
-            text.set_hexpand(true);
-            if row.wrap {
-                text.set_wrap(true);
-                text.set_lines(3);
-            }
-            if let Some(pages) = row.pages {
-                line.append(&pages.draw());
-            }
+            text.set_hexpand(row.pages.is_none());
             line.append(&text);
+            if let Some(pages) = row.pages {
+                let pages = pages.draw();
+                squares.add_widget(&pages);
+                line.append(&leader());
+                line.append(&pages);
+            }
             let detail = label(&row.detail, "dim");
             if let Some(percent) = row.bar {
                 let bar = gtk::ProgressBar::builder().fraction(filled(percent)).valign(gtk::Align::Center).width_request(260).build();
@@ -199,13 +278,16 @@ impl Panel {
             }
             line.append(&detail);
             self.list.append(&line);
+            if led {
+                line.parent().inspect(|row| row.add_css_class("led"));
+            }
         }
     }
 
     pub fn show(&self, name: &str, nothing: &str, hint: &str, rows: Vec<Row>, selected: usize) {
         self.name.set_text(name);
         self.detail.set_text("");
-        self.hint.set_text(hint);
+        self.set_hint(hint);
         self.search.set_visible(false);
         self.fill(nothing, rows);
         self.widget.set_visible(true);
@@ -239,7 +321,7 @@ impl Panel {
         let again = self.name.text() == tr("Search") && !self.sections.borrow().is_empty();
         self.name.set_text(tr("Search"));
         self.detail.set_text("");
-        self.hint.set_text(tr("enter searches and opens · / changes the search · esc back"));
+        self.set_hint(tr("enter searches and opens · / changes the search · esc back"));
         self.search.set_visible(true);
         if !again {
             self.search.set_text("");
@@ -252,7 +334,7 @@ impl Panel {
     pub fn show_results(&self, rows: Vec<Row>, limit: usize) {
         let count = rows.len();
         self.fill(tr("Nothing found."), rows);
-        self.hint.set_text(&match count {
+        self.set_hint(&match count {
             0 => tr("enter searches · esc back").into(),
             count if count == limit => t!("only the first {} passages · enter opens · / changes the search · esc back", limit),
             count => t!("{} · enter opens · / changes the search · esc back", plural(count, tr("passage"), tr("passages")).unwrap_or_default()),
@@ -264,12 +346,31 @@ impl Panel {
         self.detail.set_text(detail);
     }
 
-    pub fn set_hint(&self, hint: &str) {
-        self.hint.set_text(hint);
+    pub fn set_hint(&self, text: &str) {
+        self.hint.set_markup(&hint(text));
     }
 
-    pub fn focus(&self) {
-        self.widget.child_focus(gtk::DirectionType::TabForward);
+    /// Every key at once: name of each section, and its keys and what they do.
+    pub fn show_keys(&self, name: &str, hint: &str, sections: &[(&'static str, &[(&'static str, &'static str)])]) {
+        self.show(name, "", hint, vec![], 0);
+        let page = gtk::FlowBox::builder()
+            .selection_mode(gtk::SelectionMode::None).homogeneous(true).can_focus(false)
+            .max_children_per_line(3).column_spacing(48).row_spacing(12).valign(gtk::Align::Start).build();
+        for (section, keys) in sections {
+            let grid = gtk::Grid::builder().row_spacing(9).column_spacing(18).build();
+            grid.attach(&label(tr(section), "section"), 0, 0, 2, 1);
+            for (i, (keys, action)) in keys.iter().enumerate() {
+                let action = label(tr(action), "text");
+                action.set_ellipsize(gtk::pango::EllipsizeMode::None);
+                action.set_wrap(true);
+                action.set_max_width_chars(34);
+                grid.attach(&caps(tr(keys)), 0, i as i32 + 1, 1, 1);
+                grid.attach(&action, 1, i as i32 + 1, 1, 1);
+            }
+            page.insert(&grid, -1);
+        }
+        // `fill` puts the usual text back in its place.
+        self.list.set_placeholder(Some(&page));
     }
 
     pub fn selected(&self) -> Option<usize> {
@@ -277,7 +378,7 @@ impl Panel {
     }
 
     /// Focuses a row and scrolls to it. An empty list leaves the focus on the search.
-    fn select(&self, index: usize) {
+    pub fn select(&self, index: usize) {
         let last = self.sections.borrow().len().saturating_sub(1);
         let Some(row) = self.list.row_at_index(index.min(last) as i32) else {
             if self.search.get_visible() {
@@ -334,7 +435,24 @@ impl Panel {
             scroll.set_value(scroll.value() + if key == Key::j { 80.0 } else { -80.0 });
         } else {
             self.widget.child_focus(direction);
+            if self.selected() == Some(0) {
+                // What is over the first row comes along.
+                self.rows.vadjustment().set_value(0.0);
+            }
         }
         Some(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_the_keys_of_a_hint_from_its_words() {
+        assert_eq!(hint("j k choose"), "<b>j k</b> <span alpha='65%'>choose</span>");
+        assert_eq!(hint("← → books").matches("<b>← →</b>").count(), 1);
+        assert_eq!(hint("square = page · esc back").matches("<b>").count(), 1);
+        assert!(!hint("a página não abriu porque o site respondeu com <erro>").contains("<b>"));
     }
 }
