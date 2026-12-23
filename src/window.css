@@ -48,3 +48,18 @@ entry {
 entry:focus-within { border-color: var(--fg); }
 entry selection { background: var(--fg); color: var(--bg); }
 .screen > entry { margin-bottom: 8px; }
+
+textview { background: none; color: inherit; font: inherit; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--fg) 40%, transparent); }
+textview text { background: none; color: inherit; caret-color: var(--fg); }
+textview text selection { background: var(--fg); color: var(--bg); }
+textview:focus-within { border-color: var(--fg); }
+.field { padding: 16px 12px 6px; }
+.quotes { padding: 4px 12px 8px; opacity: .8; }
+
+.trail { margin-top: 8px; }
+.trail button { padding: 7px 12px; }
+.trail button:hover, .again:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.trail button:focus, .again:focus { background: var(--fg); color: var(--bg); }
+.trail button:disabled { opacity: .55; }
+.again { padding: 10px 12px; margin-top: 10px; border-top: 1px dotted var(--fg); border-bottom: 1px dotted var(--fg); }
+.poster { padding: 20px; }

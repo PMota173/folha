@@ -38,7 +38,7 @@ mod tests {
     fn quotes_text_code_and_notes() {
         let highlight = |text: &str, section: &str, note: &str| Highlight {
             chapter: 0, offset: 0, len: 1, percent: 12.4,
-            section: section.into(), text: text.into(), note: note.into(),
+            section: section.into(), text: text.into(), note: note.into(), ..Highlight::default()
         };
         let all = [highlight("Uma frase.", "Módulos", "lembra o n8n"), highlight("if x:\n\n    y()", "", "")];
         assert_eq!(

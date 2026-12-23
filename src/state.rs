@@ -38,7 +38,7 @@ pub struct Mark {
 }
 
 /// A passage kept from a book.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Highlight {
     pub chapter: usize,
     pub offset: u64,
@@ -47,6 +47,23 @@ pub struct Highlight {
     pub section: String,
     pub text: String,
     pub note: String,
+    pub at: u64,
+    /// Whether it is already in the book's note.
+    pub sent: bool,
+}
+
+/// What the reader wrote about a chapter.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Summary {
+    pub chapter: usize,
+    /// The chapter's name.
+    pub section: String,
+    pub idea: String,
+    pub tradeoff: String,
+    pub seen: String,
+    pub at: u64,
+    /// What it became in the book's note, to find it there again.
+    pub block: String,
 }
 
 pub fn load(file: &Path) -> io::Result<State> {
@@ -105,6 +122,28 @@ impl State {
                     section: text("section"),
                     text: text("text"),
                     note: text("note"),
+                    at: saved["at"].as_u64().unwrap_or(0),
+                    sent: saved["sent"] == true,
+                })
+            })
+            .collect()
+    }
+
+    pub fn summaries(&self, key: &str) -> Vec<Summary> {
+        let summaries = self.0["summaries"][key].as_object();
+        summaries
+            .into_iter()
+            .flatten()
+            .filter_map(|(chapter, saved)| {
+                let text = |field: &str| saved[field].as_str().unwrap_or_default().to_owned();
+                Some(Summary {
+                    chapter: chapter.parse().ok()?,
+                    section: text("section"),
+                    idea: text("idea"),
+                    tradeoff: text("tradeoff"),
+                    seen: text("seen"),
+                    at: saved["at"].as_u64().unwrap_or(0),
+                    block: text("block"),
                 })
             })
             .collect()
@@ -157,10 +196,19 @@ pub fn change_highlights(file: &Path, key: &str, change: impl FnOnce(&mut Vec<Hi
         .map(|h| {
             json!({
                 "chapter": h.chapter, "offset": h.offset, "len": h.len, "percent": h.percent,
-                "section": h.section, "text": h.text, "note": h.note,
+                "section": h.section, "text": h.text, "note": h.note, "at": h.at, "sent": h.sent,
             })
         })
         .collect();
+    write(file, &state)
+}
+
+pub fn save_summary(file: &Path, key: &str, summary: &Summary) -> io::Result<()> {
+    let State(mut state) = load(file)?;
+    ensure_object(&mut state, "summaries");
+    let Summary { chapter, section, idea, tradeoff, seen, at, block } = summary;
+    state["summaries"][key][chapter.to_string()] =
+        json!({ "section": section, "idea": idea, "tradeoff": tradeoff, "seen": seen, "at": at, "block": block });
     write(file, &state)
 }
 
@@ -214,10 +262,13 @@ mod tests {
         assert!(state.marks("b").is_empty());
 
         let highlight = |chapter, text: &str| Highlight {
-            chapter, offset: 5, len: 3, percent: 7.5, section: "Um".into(), text: text.into(), note: "nota".into(),
+            chapter, offset: 5, len: 3, percent: 7.5, section: "Um".into(), text: text.into(), note: "nota".into(), at: 9, sent: true,
         };
         change_highlights(&file, "a", |all| all.push(highlight(2, "depois"))).unwrap();
         change_highlights(&file, "a", |all| all.push(highlight(1, "antes"))).unwrap();
+        let summary = Summary { chapter: 7, idea: "profundo".into(), at: 3, ..Summary::default() };
+        save_summary(&file, "a", &summary).unwrap();
+        assert_eq!(load(&file).unwrap().summaries("a"), [summary]);
         save_setting(&file, "size", 4).unwrap();
         let state = load(&file).unwrap();
         assert_eq!(state.highlights("a"), [highlight(1, "antes"), highlight(2, "depois")]);

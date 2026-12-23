@@ -1,15 +1,22 @@
 mod app;
 mod article;
+mod assistant;
+mod dictionary;
 mod dither;
 mod epub;
+mod form;
 mod library;
 mod log;
 mod markdown;
 mod panel;
+mod poster;
 mod reader;
+mod report;
 mod settings;
 mod state;
+mod stats;
 mod theme;
+mod vault;
 
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 

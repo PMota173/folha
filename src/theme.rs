@@ -10,7 +10,7 @@ pub fn dir() -> PathBuf {
 /// Ink and paper: everything is drawn with the theme's two basic colors.
 pub struct Theme {
     pub background: String,
-    foreground: String,
+    pub foreground: String,
 }
 
 impl Theme {

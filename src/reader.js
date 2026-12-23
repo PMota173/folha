@@ -93,7 +93,7 @@
     const start = offsetOf(page);
     // Past the end on the last page, so that it holds even an empty chapter's only offset.
     const end = page + 1 < pages ? offsetOf(page + 1) : Number.MAX_SAFE_INTEGER;
-    send({ page, pages, offset, start, end, text: excerpt(start), fresh, amount: amount(start, end) });
+    send({ page, pages, offset, start, end, text: excerpt(start), fresh, amount: amount(start, end), left: left_from(start) });
     fresh = false;
   }
 
@@ -116,6 +116,22 @@
     }
     const words = (text) => text.match(/\S*[\p{L}\p{N}]\S*/gu)?.length ?? 0;
     return { to, words: words(text), code: words(code), figures };
+  }
+
+  // What there is to read from an offset to the end of the chapter. The text never changes, so it is counted once.
+  let counts;
+  function left_from(from) {
+    counts ??= Array.from(units(), ({ node, text, start, length }) => {
+      const words = text ? node.data.match(/\S*[\p{L}\p{N}]\S*/gu)?.length ?? 0 : 0;
+      const code = words && node.parentElement.closest("pre") ? words : 0;
+      return { start, length, words: words - code, code, figures: text ? 0 : 1 };
+    });
+    const left = { words: 0, code: 0, figures: 0 };
+    for (const unit of counts) {
+      const part = Math.min(1, (unit.start + unit.length - from) / unit.length);
+      if (part > 0) for (const kind in left) left[kind] += unit[kind] * part;
+    }
+    return left;
   }
 
   // An image counts as one character, so positions in here are offsets.
@@ -262,6 +278,17 @@
       const text = textOf(document.body).slice(from, from + length);
       return JSON.stringify([from, length, code ? text : tidy(text).trim()]);
     },
+    // The text the choice is in the middle of.
+    around() {
+      const [from, length] = chosen();
+      return tidy(textOf(document.body).slice(Math.max(0, from - 700), from + length + 700)).trim();
+    },
+    // The different words on the page, in order.
+    words() {
+      const next = page + 1 < pages ? offsetOf(page + 1) : undefined;
+      const text = textOf(document.body).slice(offsetOf(page), next).toLowerCase();
+      return JSON.stringify([...new Set(text.match(/\p{L}[\p{L}'’-]*/gu) ?? [])]);
+    },
     unselect: () => getSelection().removeAllRanges(),
     paint(highlights) {
       const ranges = highlights.map(([from, length]) => rangeAt(from, length)).filter(Boolean);
@@ -312,6 +339,11 @@
     const url = new URL(href, document.baseURI);
     send({ link: url.href });
   }, true);
+
+  document.addEventListener("dblclick", () => {
+    const word = getSelection().toString().trim();
+    if (/^\p{L}[\p{L}'’-]*$/u.test(word)) send({ word });
+  });
 
   // One page for each move of the wheel or the fingers, however long it goes on.
   let lastWheel = 0;

@@ -29,6 +29,10 @@ impl Clock {
     }
 }
 
+pub fn file() -> std::path::PathBuf {
+    crate::state::file().with_file_name("reading.jsonl")
+}
+
 pub fn append(file: &Path, visit: &Value) -> io::Result<()> {
     fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
     OpenOptions::new().create(true).append(true).open(file)?.write_all(format!("{visit}\n").as_bytes())

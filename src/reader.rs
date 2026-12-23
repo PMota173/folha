@@ -1,11 +1,11 @@
-use std::{cell::{Cell, RefCell}, path::{Path, PathBuf}, rc::{Rc, Weak}};
+use std::{cell::{Cell, RefCell}, collections::HashSet, path::{Path, PathBuf}, rc::{Rc, Weak}};
 
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 use serde_json::Value;
 use webkit6::{NetworkSession, PolicyDecisionType, UserContentInjectedFrames, UserScript,
     UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebContext, WebView, prelude::*};
 
-use crate::{epub::{Epub, Heading}, log::{self, Clock}, panel::{Panel, Row, filled, label}, settings::Settings, state::{self, Highlight, Mark}, theme::Theme};
+use crate::{assistant::{self, Question}, dictionary, epub::{Epub, Heading, Part, parts}, log::{self, Clock}, panel::{Panel, Row, filled, label}, settings::Settings, state::{self, Highlight, Mark}, stats, theme::Theme};
 
 /// More than this and the search words are too common to help.
 const MAX_HITS: usize = 300;
@@ -30,10 +30,19 @@ struct Page {
 /// Where a row leads: a chapter and a query for the page.
 type Target = (usize, String);
 
+/// What the reader needs the app to ask.
+pub enum Ask {
+    /// A note on the highlight at this chapter and offset.
+    Note(usize, u64),
+    /// A summary of the chapter being read, before going on to the next one.
+    Summary,
+}
+
 pub struct Reader {
     pub path: PathBuf,
     book: RefCell<Epub>,
     headings: Vec<Heading>,
+    parts: Vec<Part>,
     view: WebView,
     progress: gtk::ProgressBar,
     place: gtk::Label,
@@ -41,6 +50,19 @@ pub struct Reader {
     /// The view and its status line, under the panel.
     layout: gtk::Box,
     panel: Panel,
+    /// Dictionary and Claude's answers, with the page in sight.
+    answer: Panel,
+    /// Words on the page, to complete what is typed.
+    words: RefCell<Vec<String>>,
+    question: RefCell<gio::Cancellable>,
+    /// Shown for a moment in place of the section.
+    notice: RefCell<String>,
+    /// Words per minute, once known.
+    pace: Cell<Option<f64>>,
+    /// First files of the chapters already asked about.
+    asked: RefCell<HashSet<usize>>,
+    /// Whether the next chapter waits for the answer.
+    waiting: Cell<bool>,
     targets: RefCell<Vec<Target>>,
     pub widget: gtk::Overlay,
     chapter: Cell<usize>,
@@ -55,8 +77,7 @@ pub struct Reader {
     /// The page being read, as it goes to the log, and for how long.
     visit: RefCell<Option<Value>>,
     clock: RefCell<Clock>,
-    /// Asks for a note on the highlight at this chapter and offset.
-    ask_note: Box<dyn Fn(usize, u64)>,
+    ask: Box<dyn Fn(Ask)>,
 }
 
 impl Reader {
@@ -64,10 +85,11 @@ impl Reader {
         path: &Path,
         theme: &Theme,
         settings: &Settings,
-        ask_note: impl Fn(usize, u64) + 'static,
+        ask: impl Fn(Ask) + 'static,
     ) -> Result<Rc<Self>, String> {
         let book = RefCell::new(Epub::open(path)?);
         let headings = book.borrow_mut().contents();
+        let parts = parts(&book.borrow().title, &headings, book.borrow().spine.len());
         let view = VIEW.with(Clone::clone);
         if let Some(previous) = view.parent().and_downcast::<gtk::Box>() {
             previous.remove(&view);
@@ -86,6 +108,8 @@ impl Reader {
         let panel = Panel::new();
         let widget = gtk::Overlay::builder().child(&layout).build();
         widget.add_overlay(&panel.widget);
+        let answer = Panel::sheet();
+        widget.add_overlay(&answer.widget);
 
         let state = state::load(&state::file()).unwrap_or_default();
         let saved = state.position(&book.borrow().key);
@@ -94,12 +118,20 @@ impl Reader {
             path: std::path::absolute(path).unwrap_or_else(|_| path.to_owned()),
             book,
             headings,
+            parts,
             view: view.clone(),
             progress,
             place,
             status,
             layout,
             panel,
+            answer,
+            words: RefCell::default(),
+            question: RefCell::default(),
+            notice: RefCell::default(),
+            pace: Cell::new(None),
+            asked: RefCell::default(),
+            waiting: Cell::new(false),
             targets: RefCell::default(),
             widget,
             chapter: Cell::new(0),
@@ -110,7 +142,7 @@ impl Reader {
             choosing: Cell::new(false),
             visit: RefCell::default(),
             clock: RefCell::default(),
-            ask_note: Box::new(ask_note),
+            ask: Box::new(ask),
         });
         // Until the page arrives, the view still shows the previous book.
         view.set_opacity(0.0);
@@ -133,6 +165,11 @@ impl Reader {
         let weak = Rc::downgrade(&reader);
         reader.panel.connect_search(move |words| {
             weak.upgrade().inspect(|reader| reader.search(words));
+        });
+
+        let weak = Rc::downgrade(&reader);
+        reader.answer.connect_typed(move |typed| {
+            weak.upgrade().inspect(|reader| reader.define(typed));
         });
 
         let chapter = if saved.chapter < reader.book.borrow().spine.len() { saved.chapter } else { 0 };
@@ -203,12 +240,14 @@ impl Reader {
     /// Whether the key was handled here, or must reach the focused widget; `None` leaves it to the app.
     pub fn key(self: &Rc<Self>, key: gdk::Key, shift: bool) -> Option<bool> {
         use gdk::Key;
-        if self.panel.widget.is_visible() {
-            if key == Key::Escape {
-                self.close_panel();
-                return Some(true);
+        for panel in [&self.answer, &self.panel] {
+            if panel.is_open() {
+                if key == Key::Escape {
+                    self.close_panel();
+                    return Some(true);
+                }
+                return panel.key(key);
             }
-            return self.panel.key(key);
         }
         if self.choosing.get() {
             self.choose_key(key, shift);
@@ -225,6 +264,8 @@ impl Reader {
                 self.panel.show_search();
             }
             Key::v => self.choose(),
+            Key::w => self.show_dictionary(""),
+            Key::r if !self.loading.get() => (self.ask)(Ask::Summary),
             Key::m => self.toggle_mark(),
             Key::b => self.show_marks(),
             Key::question => self.show_keys(),
@@ -268,6 +309,9 @@ impl Reader {
             Key::Escape | Key::v | Key::q => return self.stop_choosing(),
             Key::Return | Key::KP_Enter => return self.highlight(false),
             Key::n => return self.highlight(true),
+            Key::e => return self.ask_claude(Question::Explain),
+            Key::t => return self.ask_claude(Question::Translate),
+            Key::c => return self.ask_claude(Question::Example),
             _ => return,
         };
         self.run(&format!("folha.move({step}, {shift})"), |_| {});
@@ -282,7 +326,7 @@ impl Reader {
             let new = {
                 let page = reader.page.borrow();
                 Highlight {
-                    chapter, offset, len, percent: page.percent, section: page.section.clone(), text, note: String::new(),
+                    chapter, offset, len, percent: page.percent, section: page.section.clone(), text, at: state::now(), ..Highlight::default()
                 }
             };
             let key = reader.key_in_state();
@@ -296,7 +340,7 @@ impl Reader {
                 Ok(()) => {
                     reader.paint();
                     if with_note {
-                        (reader.ask_note)(chapter, offset);
+                        (reader.ask)(Ask::Note(chapter, offset));
                     }
                 }
                 Err(e) => reader.place.set_text(&format!("não consegui salvar o destaque: {e}")),
@@ -325,7 +369,116 @@ impl Reader {
         });
     }
 
+    fn show_dictionary(self: &Rc<Self>, word: &str) {
+        if self.loading.get() {
+            return;
+        }
+        let (reader, word) = (self.clone(), word.to_owned());
+        self.run("folha.words()", move |words| {
+            reader.words.replace(words.and_then(|words| serde_json::from_str(&words).ok()).unwrap_or_default());
+            reader.layout.set_can_focus(false);
+            reader.answer.show_entry("Dicionário", "comece a digitar a palavra", &word, "completa com as palavras da página · esc volta");
+        });
+    }
+
+    /// Meanings of what is typed and of the words on the page that start with it.
+    fn define(&self, typed: &str) {
+        let typed = typed.trim().to_lowercase();
+        if typed.is_empty() {
+            return self.answer.write("");
+        }
+        let words = self.words.borrow();
+        let on_page = words.iter().map(String::as_str).filter(|word| word.starts_with(&typed));
+        let mut found: Vec<(&str, String)> = vec![];
+        for word in std::iter::once(typed.as_str()).chain(on_page) {
+            let Some((base, meanings)) = dictionary::find(word).filter(|(base, _)| found.iter().all(|(other, _)| other != base)) else {
+                continue;
+            };
+            let meanings: Vec<_> = meanings.into_iter().map(|meaning| glib::markup_escape_text(meaning)).collect();
+            found.push((base, format!("<b>{}</b>  {}", glib::markup_escape_text(base), meanings.join(" · "))));
+            if found.len() == 4 {
+                break;
+            }
+        }
+        let text: Vec<_> = found.into_iter().map(|(_, text)| text).collect();
+        self.answer.write(&if text.is_empty() { "Não achei essa palavra.".into() } else { text.join("\n\n") });
+    }
+
+    /// Sends the chosen passage, with some of the text around it, to Claude.
+    fn ask_claude(self: &Rc<Self>, question: Question) {
+        let reader = self.clone();
+        self.run("JSON.stringify([folha.chosen(), folha.around()])", move |chosen| {
+            let chosen = chosen.and_then(|c| serde_json::from_str::<(String, String)>(&c).ok());
+            let Some((chosen, context)) = chosen else { return };
+            let Ok((_, _, passage)) = serde_json::from_str::<(u64, u64, String)>(&chosen) else { return };
+            reader.stop_choosing();
+            reader.layout.set_can_focus(false);
+            reader.answer.show_text(question.name(), "perguntando ao Claude…", "esc cancela");
+            let cancel = gio::Cancellable::new();
+            reader.question.replace(cancel.clone());
+            glib::spawn_future_local(async move {
+                let answer = assistant::ask(question, &reader.title(), &context, &passage, &cancel).await;
+                if !cancel.is_cancelled() {
+                    let text = answer.unwrap_or_else(|e| e);
+                    reader.answer.show_text(question.name(), &glib::markup_escape_text(&text), "j k rola · esc volta");
+                }
+            });
+        });
+    }
+
+    /// The chapter being read, with all its files.
+    pub fn part(&self) -> &Part {
+        let here = self.chapter.get();
+        self.parts.iter().find(|part| part.files.contains(&here)).expect("they cover the book")
+    }
+
+    /// Whether this is the end of a chapter that was really read and has no summary yet.
+    fn wants_summary(&self) -> bool {
+        let part = self.part();
+        let (first, last) = (*part.files.start(), *part.files.end());
+        if self.chapter.get() != last || self.asked.borrow().contains(&first) {
+            return false;
+        }
+        self.close_visit();
+        let key = self.key_in_state();
+        if state::load(&state::file()).unwrap_or_default().summaries(&key).iter().any(|s| s.chapter == first) {
+            return false;
+        }
+        let words: usize = part.files.clone().map(|file| self.book.borrow_mut().words(file)).sum();
+        let readings = stats::load(&log::file());
+        let pace = stats::pace(&readings, Some(&key)).unwrap_or(stats::USUAL_PACE);
+        let spent: f64 = readings.iter().filter(|r| r.book == key && part.files.contains(&r.chapter)).map(|r| r.seconds).sum();
+        words >= 300 && spent >= stats::expected(words as f64, 0.0, 0.0, pace) / 4.0
+    }
+
+    /// The summary was written or skipped: on to the next chapter, if that was what it was holding.
+    pub fn answered(&self) {
+        let next = self.chapter.get() + 1;
+        if self.waiting.take() && next < self.book.borrow().spine.len() {
+            self.load(next, "");
+        }
+    }
+
+    pub fn author(&self) -> String {
+        self.book.borrow().author.clone()
+    }
+
+    pub fn say(self: &Rc<Self>, notice: &str) {
+        self.notice.replace(notice.to_owned());
+        self.show_status();
+        let (weak, notice) = (Rc::downgrade(self), notice.to_owned());
+        glib::timeout_add_local_once(std::time::Duration::from_secs(6), move || {
+            let Some(reader) = weak.upgrade() else { return };
+            if *reader.notice.borrow() == notice {
+                reader.notice.take();
+                reader.show_status();
+            }
+        });
+    }
+
     fn close_panel(&self) {
+        self.question.borrow().cancel();
+        self.answer.widget.set_visible(false);
         self.panel.widget.set_visible(false);
         self.layout.set_can_focus(true);
         self.focus();
@@ -376,6 +529,12 @@ impl Reader {
             ("Ir para", "d", "destaques"),
             ("Guardar", "m", "marcar ou desmarcar a página"),
             ("Guardar", "v", "escolher um trecho para destacar"),
+            ("Guardar", "r", "resumo do capítulo"),
+            ("Entender", "w", "dicionário (ou dois cliques na palavra)"),
+            ("Entender", "v e", "explicar o trecho com o Claude"),
+            ("Entender", "v t", "traduzir o trecho com o Claude"),
+            ("Entender", "v c", "exemplo em código com o Claude"),
+            ("Ver", "s", "estatísticas do livro"),
             ("Aparência", "a", "ajustes"),
             ("Aparência", "+  −", "tamanho do texto"),
             ("Sair", "esc", "tela inicial"),
@@ -458,12 +617,19 @@ impl Reader {
         if let Some(step) = message["turn"].as_i64() {
             let last = self.book.borrow().spine.len() - 1;
             match self.chapter.get() {
+                _ if step > 0 && self.wants_summary() => {
+                    self.asked.borrow_mut().insert(*self.part().files.start());
+                    self.waiting.set(true);
+                    (self.ask)(Ask::Summary);
+                }
                 chapter if step > 0 && chapter < last => self.load(chapter + 1, ""),
                 chapter if step < 0 && chapter > 0 => self.load(chapter - 1, "?at=end"),
                 _ => {}
             }
         } else if let Some(link) = message["link"].as_str() {
             self.follow(link);
+        } else if let Some(word) = message["word"].as_str() {
+            self.show_dictionary(word);
         } else if let (Some(page), Some(pages)) = (message["page"].as_u64(), message["pages"].as_u64()) {
             let fresh = message["fresh"] == true;
             if self.loading.get() && !fresh {
@@ -482,8 +648,14 @@ impl Reader {
                 status: String::new(),
                 section: String::new(),
             };
-            self.log_page(&here, &message["amount"]);
-            self.arrived(page, pages.max(1), here);
+            let percent = 100.0 * self.book.borrow().progress(self.chapter.get(), (page + 1) as f64 / pages.max(1) as f64);
+            self.log_page(&here, &message["amount"], percent);
+            if fresh || self.pace.get().is_none() {
+                self.pace.set(stats::pace(&stats::load(&log::file()), Some(&self.key_in_state())));
+            }
+            let amount = |kind: &str| message["left"][kind].as_f64().unwrap_or(0.0);
+            let left = self.pace.get().map(|pace| stats::expected(amount("words"), amount("code"), amount("figures"), pace));
+            self.arrived(page, pages.max(1), here, percent, left);
             if fresh {
                 self.paint();
             }
@@ -497,7 +669,7 @@ impl Reader {
         self.clock.borrow_mut().run(clear && window.is_some_and(|window| window.is_active()));
     }
 
-    fn log_page(&self, here: &Page, amount: &Value) {
+    fn log_page(&self, here: &Page, amount: &Value, percent: f64) {
         let place = serde_json::json!([self.chapter.get(), here.offset]);
         let same = self.visit.borrow().as_ref().is_some_and(|visit| visit["place"] == place);
         if !same {
@@ -508,6 +680,7 @@ impl Reader {
         self.visit.replace(Some(serde_json::json!({
             "book": book.key, "title": book.title, "place": place, "from": here.start, "to": amount["to"],
             "words": amount["words"], "code": amount["code"], "figures": amount["figures"],
+            "percent": (percent * 10.0).round() / 10.0,
         })));
         self.run_clock();
     }
@@ -518,17 +691,17 @@ impl Reader {
         let Some(mut visit) = self.visit.take().filter(|_| seconds >= 1.0) else { return };
         visit["at"] = state::now().into();
         visit["seconds"] = ((seconds * 10.0).round() / 10.0).into();
-        if let Err(e) = log::append(&state::file().with_file_name("reading.jsonl"), &visit) {
+        if let Err(e) = log::append(&log::file(), &visit) {
             eprintln!("folha: não consegui registrar o tempo de leitura: {e}");
         }
     }
 
-    fn arrived(self: &Rc<Self>, page: u64, pages: u64, mut here: Page) {
+    fn arrived(self: &Rc<Self>, page: u64, pages: u64, mut here: Page, percent: f64, left: Option<f64>) {
         let book = self.book.borrow();
         let chapter = self.chapter.get();
-        let percent = 100.0 * book.progress(chapter, (page + 1) as f64 / pages as f64);
         here.percent = percent;
-        here.status = format!("{}/{pages} · {percent:.0}% · ? teclas", page + 1);
+        let left = left.map_or(String::new(), |left| format!("faltam ~{} · ", stats::duration(left.max(60.0))));
+        here.status = format!("{}/{pages} · {percent:.0}% · {left}? teclas", page + 1);
         here.section = self.page.borrow().section.clone();
         if let Err(e) = state::save(&state::file(), &self.path, &book.key, chapter, here.offset, percent) {
             here.status = format!("não consegui salvar a posição: {e}");
@@ -550,7 +723,10 @@ impl Reader {
             self.marks.borrow().iter().any(|m| m.chapter == chapter && (page.start..page.end).contains(&m.offset));
         self.status.set_text(&format!("{}{}", if marked { "marcada · " } else { "" }, page.status));
         if self.choosing.get() {
-            self.place.set_text("j k escolhe · J K estende · enter destaca · n com nota · esc cancela");
+            self.status.set_text("");
+            self.place.set_text("j k escolhe · J K estende · enter destaca · n nota · e explica · t traduz · c exemplo");
+        } else if !self.notice.borrow().is_empty() {
+            self.place.set_text(&self.notice.borrow());
         } else if page.section.is_empty() {
             self.place.set_text(&self.book.borrow().title);
         } else {

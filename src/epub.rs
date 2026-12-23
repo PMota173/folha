@@ -18,6 +18,40 @@ pub struct Heading {
     pub id: String,
 }
 
+/// A chapter as the reader sees it, which may be split in several files.
+pub struct Part {
+    pub name: String,
+    pub files: std::ops::RangeInclusive<usize>,
+}
+
+/// Groups the files by the main headings of the contents.
+pub fn parts(title: &str, headings: &[Heading], files: usize) -> Vec<Part> {
+    // Books in parts have the chapters one level down.
+    let grouped = headings.iter().any(|h| h.depth == 0 && {
+        let title = h.title.to_lowercase();
+        title.starts_with("part ") || title.starts_with("parte ")
+    });
+    let mut starts: Vec<(usize, &str)> = vec![];
+    if files > 1 {
+        for heading in headings.iter().filter(|h| h.depth <= usize::from(grouped)) {
+            if starts.last().is_none_or(|(file, _)| *file < heading.chapter) {
+                starts.push((heading.chapter, &heading.title));
+            }
+        }
+    }
+    if starts.first().is_none_or(|(file, _)| *file > 0) {
+        starts.insert(0, (0, title));
+    }
+    let ends = starts.iter().skip(1).map(|(file, _)| file - 1).chain([files - 1]);
+    starts.iter().zip(ends).map(|((file, name), end)| Part { name: (*name).into(), files: *file..=end }).collect()
+}
+
+/// Words outside the tags.
+fn count_words(xml: &str) -> usize {
+    let body = xml.find("<body").map_or(xml, |i| &xml[i..]);
+    body.split('<').map(|piece| piece.split_once('>').map_or("", |(_, text)| text)).flat_map(str::split_whitespace).count()
+}
+
 pub struct Epub {
     zip: ZipArchive<File>,
     mimes: HashMap<String, String>,
@@ -192,6 +226,11 @@ impl Epub {
         Ok((data, mime))
     }
 
+    pub fn words(&mut self, chapter: usize) -> usize {
+        let path = self.spine[chapter].clone();
+        self.text(&path).map_or(0, |xml| count_words(&xml))
+    }
+
     pub fn contents(&mut self) -> Vec<Heading> {
         for path in [self.nav.clone(), self.ncx.clone()].into_iter().flatten() {
             let headings = self.text(&path).map(|xml| headings(&path, &xml, &self.spine)).unwrap_or_default();
@@ -343,5 +382,19 @@ pub mod tests {
         std::fs::write(&path, "isto não é um zip").unwrap();
         assert!(Epub::open(&path).is_err());
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn groups_files_into_chapters() {
+        let heading = |title: &str, depth, chapter| Heading { title: title.into(), depth, chapter, id: String::new() };
+        let list = |headings: &[Heading], files| -> Vec<_> {
+            parts("Livro", headings, files).into_iter().map(|p| (p.name, p.files)).collect()
+        };
+        let plain = [heading("Um", 0, 1), heading("1.1", 1, 2), heading("Dois", 0, 3), heading("Fim", 0, 3)];
+        assert_eq!(list(&plain, 5), [("Livro".into(), 0..=0), ("Um".into(), 1..=2), ("Dois".into(), 3..=4)]);
+        let grouped = [heading("Part I", 0, 0), heading("Um", 1, 1), heading("1.1", 2, 2), heading("Dois", 1, 3)];
+        assert_eq!(list(&grouped, 4), [("Part I".into(), 0..=0), ("Um".into(), 1..=2), ("Dois".into(), 3..=3)]);
+        assert_eq!(list(&[heading("Seção", 0, 0)], 1), [("Livro".into(), 0..=0)]);
+        assert_eq!(count_words("<head><title>a b</title></head><body class='x y'><p>um <b>dois</b></p>três</body>"), 3);
     }
 }

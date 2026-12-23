@@ -6,10 +6,15 @@ Leitor de EPUB para Linux: simples, em um tom só, com as cores do tema do Omarc
 - **Livros:** coloque os `.epub` em `~/Books`. Cada subpasta vira uma estante.
 - **Artigos:** na tela inicial, `n` guarda o artigo de um link na estante `Artigos` (precisa do `curl`).
 - **Teclas:** `?` durante a leitura mostra todas.
+- **Resumo:** no fim de um capítulo lido, três frases suas (ideia, trade-off e onde já viu isso). `r` abre a qualquer hora.
+- **Obsidian:** resumos e destaques vão para a nota do livro em `Leituras/` do cofre aberto por último; artigos, para "Lidos" em `Trilha.md`. O que já estava escrito não muda.
+- **Estatísticas:** `s` mostra tempo e ritmo; ali, `r` abre a retrospectiva do mês ou do ano, e `g` guarda a imagem.
+- **Dicionário:** `w`, ou dois cliques numa palavra. Inglês–português, sem internet.
+- **Claude:** depois de `v`, `e` explica, `t` traduz e `c` dá um exemplo. Usa o comando `claude`, com a sua conta.
 - **Destaques:** `v` escolhe um trecho, `enter` destaca, `n` destaca com nota. Em `d`, `y` copia os do livro em Markdown.
 
 Posições, marcadores, destaques e ajustes ficam em `~/.local/state/folha/state.json`. É o arquivo para copiar no backup.
 
-O tempo em cada página fica em `reading.jsonl`, na mesma pasta. Nada disso sai do computador.
+O tempo em cada página fica em `reading.jsonl`, na mesma pasta. Nada disso sai do computador. Só o trecho que você manda ao Claude sai, com um pouco do texto em volta e o título do livro.
 
-A extração dos artigos usa o [Readability](https://github.com/mozilla/readability), da Mozilla (Apache 2.0).
+A extração dos artigos usa o [Readability](https://github.com/mozilla/readability), da Mozilla (Apache 2.0). O dicionário junta o FreeDict e o Wikcionário; veja `data/dicionario/LEIAME.md`.

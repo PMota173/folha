@@ -11,9 +11,9 @@ pub fn label(text: &str, class: &str) -> gtk::Label {
         .build()
 }
 
-/// How much of a progress bar to fill. GTK draws an empty one several times thicker.
+/// How much of a progress bar to fill. GTK draws an empty one several times thicker, and refuses more than 1.
 pub fn filled(percent: f64) -> f64 {
-    (percent / 100.0).max(0.001)
+    (percent / 100.0).clamp(0.001, 1.0)
 }
 
 /// A screen's name on a striped bar, with room for a detail on the right.
@@ -36,6 +36,8 @@ pub struct Row {
     pub depth: usize,
     /// Rows in a sequence with the same section share one heading.
     pub section: String,
+    /// Fills a bar next to the detail, in percent.
+    pub bar: Option<f64>,
 }
 
 /// A list over the page: contents, bookmarks, search, highlights, settings or keys.
@@ -62,7 +64,9 @@ impl Panel {
         let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
         let nothing = label("", "empty");
         nothing.set_valign(gtk::Align::Start);
-        let rows = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+        nothing.set_ellipsize(gtk::pango::EllipsizeMode::None);
+        nothing.set_wrap(true);
+        let rows = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
         let hint = label("", "status");
         widget.append(&header);
         widget.append(&search);
@@ -86,6 +90,7 @@ impl Panel {
         panel.widget.set_css_classes(&["sheet"]);
         panel.widget.set_valign(gtk::Align::End);
         panel.rows.set_propagate_natural_height(true);
+        panel.rows.set_max_content_height(420);
         panel
     }
 
@@ -95,6 +100,10 @@ impl Panel {
 
     pub fn connect_search(&self, search: impl Fn(&str) + 'static) {
         self.search.connect_activate(move |entry| search(&entry.text()));
+    }
+
+    pub fn connect_typed(&self, typed: impl Fn(&str) + 'static) {
+        self.search.connect_changed(move |entry| typed(&entry.text()));
     }
 
     pub fn is_open(&self) -> bool {
@@ -113,7 +122,14 @@ impl Panel {
             text.set_markup(&row.text);
             text.set_hexpand(true);
             line.append(&text);
-            line.append(&label(&row.detail, "dim"));
+            let detail = label(&row.detail, "dim");
+            if let Some(percent) = row.bar {
+                let bar = gtk::ProgressBar::builder().fraction(filled(percent)).valign(gtk::Align::Center).width_request(260).build();
+                line.append(&bar);
+                detail.set_width_chars(8);
+                detail.set_xalign(1.0);
+            }
+            line.append(&detail);
             self.list.append(&line);
         }
     }
@@ -125,6 +141,28 @@ impl Panel {
         self.fill(nothing, rows);
         self.widget.set_visible(true);
         self.select(selected);
+    }
+
+    /// Markup to read, instead of rows.
+    pub fn show_text(&self, name: &str, text: &str, hint: &str) {
+        self.show(name, "", hint, vec![], 0);
+        self.write(text);
+    }
+
+    pub fn write(&self, text: &str) {
+        self.nothing.set_markup(text);
+        self.rows.vadjustment().set_value(0.0);
+    }
+
+    /// An entry that shows something as it is typed in.
+    pub fn show_entry(&self, name: &str, what: &str, typed: &str, hint: &str) {
+        self.show(name, "", hint, vec![], 0);
+        self.search.set_placeholder_text(Some(what));
+        self.search.set_visible(true);
+        self.search.set_text("");
+        self.search.set_text(typed);
+        self.search.grab_focus();
+        self.search.set_position(-1);
     }
 
     /// Brings the last search back, to go through its results one by one.
@@ -205,7 +243,12 @@ impl Panel {
             Key::q => return None,
             _ => return Some(false),
         };
-        self.widget.child_focus(direction);
+        if self.sections.borrow().is_empty() {
+            let scroll = self.rows.vadjustment();
+            scroll.set_value(scroll.value() + if key == Key::j { 80.0 } else { -80.0 });
+        } else {
+            self.widget.child_focus(direction);
+        }
         Some(true)
     }
 }
