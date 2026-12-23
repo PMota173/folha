@@ -89,7 +89,12 @@ struct Kept {
 const HIGHLIGHT_KEYS: &str = "enter opens · n note · x deletes · o sends to obsidian · y copies · esc back";
 
 fn progress(percent: Option<f64>) -> String {
-    percent.map_or_else(|| tr("new").into(), |p| format!("{p:.0}%"))
+    match percent {
+        None => tr("new").into(),
+        // Few people read an index to its last page.
+        Some(percent) if percent >= 99.0 => tr("read").into(),
+        Some(percent) => format!("{percent:.0}%"),
+    }
 }
 
 /// The address of a saved article. Some books have an address for identifier too.
@@ -296,7 +301,9 @@ impl App {
             let Some(app) = weak.upgrade() else { return };
             app.list.invalidate_filter();
             // While typing, the one that enter would go to.
-            app.first_match().inspect(|row| app.show_card(row));
+            let found = app.first_match();
+            app.card.widget.set_opacity(if found.is_some() { 1.0 } else { 0.0 });
+            found.inspect(|row| app.show_card(row));
         });
         let weak = Rc::downgrade(self);
         self.search.connect_activate(move |_| {
@@ -524,6 +531,7 @@ impl App {
             match (what, reader) {
                 (Ask::Note(chapter, offset), Some(reader)) => app.ask_note(&reader.key_in_state(), chapter, offset, ""),
                 (Ask::Summary, Some(reader)) => app.ask_summary(&reader),
+                (Ask::Home, _) => app.show_home(),
                 _ => {}
             }
         };

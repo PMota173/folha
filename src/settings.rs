@@ -10,7 +10,7 @@ struct Choice {
     default: usize,
 }
 
-const CHOICES: [Choice; 5] = [
+const CHOICES: [Choice; 6] = [
     Choice {
         key: "font",
         name: "Font",
@@ -44,12 +44,14 @@ const CHOICES: [Choice; 5] = [
         options: &[("1.4", "1.4"), ("1.5", "1.5"), ("1.6", "1.6"), ("1.8", "1.8"), ("2.0", "2")],
         default: 2,
     },
+    // Two only where they fit: see `page.css`.
+    Choice { key: "pages", name: "Pages", options: &[("one", "1"), ("two side by side", "2")], default: 0 },
     // In the order of the words in `lang`.
     Choice { key: "language", name: "Language", options: &[("English", ""), ("Português", ""), ("Español", "")], default: 0 },
 ];
 
 pub const SIZE: usize = 1;
-const LANGUAGE: usize = 4;
+const LANGUAGE: usize = 5;
 
 /// The chosen option of each choice.
 #[derive(Clone, Copy)]
@@ -87,15 +89,15 @@ impl Settings {
 
     /// What the page is made of, to draw a sample: font, size, width and line spacing, in pixels.
     pub fn sample(&self) -> (&'static str, f32, f32, f32) {
-        let [font, size, width, leading, _] = std::array::from_fn(|i| CHOICES[i].options[self.0[i]].1);
+        let [font, size, width, leading, ..]: [&str; CHOICES.len()] = std::array::from_fn(|i| CHOICES[i].options[self.0[i]].1);
         let number = |css: &str| css.trim_end_matches(char::is_alphabetic).parse::<f32>().unwrap_or(1.0);
         let font = font.split('\'').nth(1).unwrap_or(if font.is_empty() { "Noto Serif" } else { font });
         (font, number(size), number(size) * number(width), number(leading))
     }
 
     pub fn css(&self) -> String {
-        let [font, size, width, leading, _] = std::array::from_fn(|i| CHOICES[i].options[self.0[i]].1);
-        let mut css = format!(":root {{ --size: {size}; --width: {width}; --leading: {leading}; }}\n");
+        let [font, size, width, leading, pages, _] = std::array::from_fn(|i| CHOICES[i].options[self.0[i]].1);
+        let mut css = format!(":root {{ --size: {size}; --width: {width}; --leading: {leading}; --wanted: {pages}; }}\n");
         if !font.is_empty() {
             // Books name fonts all over; code keeps the monospaced one.
             css += &format!(

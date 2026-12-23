@@ -22,7 +22,7 @@ pub fn named_hint(text: &'static str) -> gtk::Label {
 
 /// Marks the keys in a hint like "enter opens · j k choose", and leaves the words quieter.
 pub fn hint(text: &str) -> String {
-    const NAMES: [&str; 8] = ["enter", "esc", "/", "←", "→", "↑", "↓", "?"];
+    const NAMES: [&str; 9] = ["enter", "esc", "backspace", "/", "←", "→", "↑", "↓", "?"];
     let is_key = |word: &str| NAMES.contains(&word) || (word.len() == 1 && word.chars().all(|c| c.is_ascii_alphabetic()));
     let part = |part: &str| {
         let words: Vec<_> = part.split(' ').collect();
@@ -348,6 +348,33 @@ impl Panel {
 
     pub fn set_hint(&self, text: &str) {
         self.hint.set_markup(&hint(text));
+    }
+
+    /// What there is to say of a finished book.
+    pub fn show_end(&self, title: &str, author: &str, done: &str, hint: &str) {
+        self.show("", "", hint, vec![], 0);
+        let page = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical).halign(gtk::Align::Center).valign(gtk::Align::Center).css_classes(["end"]).build();
+        // The ornament that closes a book.
+        let mark = Canvas::new(120, 28);
+        mark.set_halign(gtk::Align::Center);
+        mark.set_draw(|pen, width, height| {
+            let (x, y) = (width / 2.0, height / 2.0);
+            pen.shape(&[(x - 8.0, y), (x, y - 8.0), (x + 8.0, y), (x, y + 8.0)], &pen.ink);
+            pen.block(0.0, y - 1.0, x - 18.0, 2.0);
+            pen.block(x + 18.0, y - 1.0, x - 18.0, 2.0);
+        });
+        page.append(&mark);
+        for (text, class) in [(title, "big"), (author, "dim"), (done, "done")] {
+            let line = gtk::Label::builder()
+                .label(text).wrap(true).justify(gtk::Justification::Center).max_width_chars(40).css_classes([class]).build();
+            line.set_visible(!text.is_empty());
+            page.append(&line);
+        }
+        // `fill` puts the usual text back in its place.
+        self.list.set_placeholder(Some(&page));
+        // The keys come here, and not to the page underneath.
+        self.list.grab_focus();
     }
 
     /// Every key at once: name of each section, and its keys and what they do.

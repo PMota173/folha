@@ -231,6 +231,7 @@
     select(Number(at), Number(query.get("len")));
     if (at === "end") open(pages - 1);
     else if (query.has("id")) openId(query.get("id"));
+    else if (query.has("part")) open(Math.min(pages - 1, Math.floor(Number(query.get("part")) * pages)));
     else {
       offset = Number(at) || 0;
       show(pageOf(offset));
@@ -245,6 +246,28 @@
   function openId(id) {
     const element = document.getElementById(id);
     open(element ? column(element.getBoundingClientRect().left, left()) : 0);
+  }
+
+  const hrefOf = (link) => link.getAttribute("href") ?? link.getAttribute("xlink:href");
+  // Without the query that brought us here, which a link to the same chapter would inherit.
+  const addressOf = (href) => new URL(href, document.baseURI.split("?")[0]).href;
+  const blocks = "p, li, dd, td, aside, blockquote, h1, h2, h3, h4, h5, h6, div, section, body";
+
+  // Whether a link is the mark of a note. One that opens its own paragraph is a note's way back to the text.
+  function marksNote(link) {
+    const label = link.textContent.trim();
+    const said = [link.getAttribute("epub:type"), link.dataset.type, link.getAttribute("role")].some((kind) => /noteref/.test(kind ?? ""));
+    if (!label || !(said || /^[[(]?(\d{1,4}|[*†‡§]{1,3})[\])]?$/.test(label))) return false;
+    return said || !link.closest(blocks).textContent.trim().startsWith(label);
+  }
+
+  // The text a link leads to. A note may have its id on an empty mark inside the paragraph.
+  function textAt(root, id, limit) {
+    const element = id ? root.getElementById(id) : root.body;
+    if (!element) return "";
+    const block = /^(a|span|sup|small|b|i|em|strong)$/i.test(element.localName) ? element.closest(blocks) : element;
+    const text = tidy(textOf(block)).trim();
+    return text.length > limit ? text.slice(0, limit).trimEnd() + "…" : text;
   }
 
   const ready = () => "folha" in document.documentElement.dataset;
@@ -282,6 +305,42 @@
     around() {
       const [from, length] = chosen();
       return tidy(textOf(document.body).slice(Math.max(0, from - 700), from + length + 700)).trim();
+    },
+    // Links on the page, or only the one to an address, as [address, label, is a note].
+    links(only) {
+      const origin = left();
+      const here = (link) => {
+        const box = link.getClientRects()[0];
+        return box && column(box.left, origin) === page;
+      };
+      const seen = new Set(), found = [];
+      for (const link of document.querySelectorAll("a")) {
+        const label = tidy(link.textContent).trim(), href = hrefOf(link);
+        if (href == null || !label) continue;
+        const url = addressOf(href);
+        if (seen.has(url) || (only ? url !== only : !here(link))) continue;
+        seen.add(url);
+        found.push([url, label, marksNote(link)]);
+      }
+      return JSON.stringify(found);
+    },
+    // What is at the other end of each link. The files of other chapters come as { path: [type, source] }.
+    previews(links, files) {
+      const parsed = new Map([[location.pathname, document]]);
+      return JSON.stringify(links.map(([href, label, note]) => {
+        const url = new URL(href);
+        if (url.protocol !== "folha:") return url.href;
+        if (!parsed.has(url.pathname) && files[url.pathname]) {
+          const [mime, source] = files[url.pathname];
+          parsed.set(url.pathname, new DOMParser().parseFromString(source, mime));
+        }
+        const root = parsed.get(url.pathname);
+        const text = root ? textAt(root, decodeURIComponent(url.hash.slice(1)), note ? 1200 : 160) : "";
+        // The note starts with its own number, which is already beside it.
+        const number = label.replace(/[^\p{L}\p{N}*†‡§]/gu, "");
+        const own = note && text.match(/^[[(]?([\d*†‡§]+)[\])]?[.:]?\s+/);
+        return own && own[1] === number ? text.slice(own[0].length) : text;
+      }));
     },
     // The different words on the page, in order.
     words() {
@@ -333,11 +392,16 @@
 
   document.addEventListener("click", (event) => {
     const link = event.target.closest?.("a");
-    const href = link?.getAttribute("href") ?? link?.getAttribute("xlink:href");
-    if (href == null) return;
+    const href = link && hrefOf(link);
+    if (href == null) {
+      // The margins turn the page. Inside the text a click may be the start of a selection.
+      const side = parseFloat(getComputedStyle(document.body).paddingLeft);
+      const step = event.clientX < side ? -1 : event.clientX > innerWidth - side ? 1 : 0;
+      if (step && ready() && getSelection().isCollapsed) folha.turn(step);
+      return;
+    }
     event.preventDefault();
-    const url = new URL(href, document.baseURI);
-    send({ link: url.href });
+    send({ link: addressOf(href), note: marksNote(link) });
   }, true);
 
   document.addEventListener("dblclick", () => {
@@ -370,6 +434,11 @@
     else addEventListener("load", done, { once: true });
   });
   loaded.then(() => {
+    // Many books have titles that are only short paragraphs in bold.
+    for (const bold of document.querySelectorAll("p > b:only-child, p > strong:only-child")) {
+      const text = bold.textContent.trim();
+      if (text && text.length < 120 && text === bold.parentElement.textContent.trim()) bold.parentElement.dataset.title = "";
+    }
     // The layout is what asks for the fonts.
     measure();
     return document.fonts.ready;

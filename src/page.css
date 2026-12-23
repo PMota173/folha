@@ -1,9 +1,13 @@
 /* User stylesheet: with !important, it wins over whatever the book says. */
 
 :root {
-  --side: max(2rem, calc((100vw - var(--width)) / 2));
+  --pages: 1;
+  --side: max(2rem, calc((100vw / var(--pages) - var(--width)) / 2));
   --edge: 3rem;
 }
+
+/* Two pages side by side: each window is still one step, now with two columns in it. */
+@media (min-width: 1200px) { :root { --pages: var(--wanted); } }
 
 html {
   margin: 0 !important;
@@ -15,7 +19,7 @@ html {
   background: var(--bg) !important;
 }
 
-/* Each column is one page, exactly one window wide counting the gap. */
+/* Each column is one page, exactly one window wide (or half of it) counting the gap. */
 body {
   box-sizing: border-box !important;
   width: 100vw !important;
@@ -23,7 +27,7 @@ body {
   height: 100vh !important;
   margin: 0 !important;
   padding: var(--edge) var(--side) !important;
-  columns: auto calc(100vw - 2 * var(--side)) !important;
+  columns: auto calc(100vw / var(--pages) - 2 * var(--side)) !important;
   column-gap: calc(2 * var(--side)) !important;
   column-fill: auto !important;
   font-family: "Noto Serif", serif !important;
@@ -31,7 +35,16 @@ body {
   line-height: var(--leading) !important;
 }
 
-p, li, dt, dd, blockquote { line-height: inherit !important; }
+/* Not `inherit`: books set it on the boxes around the text too. */
+:is(p, li, dt, dd, blockquote, div, section):not(pre *) { line-height: var(--leading) !important; }
+
+/* A title stays with its text. */
+h1, h2, h3, h4, h5, h6 { line-height: 1.25 !important; }
+:is(h1, h2, h3, h4, h5, h6, [data-title]) { break-inside: avoid !important; }
+/* WebKit ignores `break-after: avoid` in columns, so the title asks for the room of the lines after it. */
+:is(h1, h2, h3, h4, h5, h6, [data-title])::after { content: "" !important; display: block !important; height: 5rem !important; margin-bottom: -5rem !important; }
+
+p, li { orphans: 2 !important; widows: 2 !important; }
 
 /* Unseen until reader.js finds the right page. With visibility, the fonts would only load afterwards. */
 html:not([data-folha]) body { opacity: 0 !important; }
