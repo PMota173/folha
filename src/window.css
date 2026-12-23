@@ -1,33 +1,50 @@
-window { background: var(--bg); color: var(--fg); font-family: monospace; }
+/* One ink on one paper, like a typed page. The strength of the ink is the only variation. */
 
-.screen { padding: 32px 40px 0; }
-.panel { background: var(--bg); }
-.name { color: var(--accent); font-weight: bold; margin-bottom: 24px; }
-.status { padding: 6px 16px; opacity: .7; }
-.screen > .status { padding: 16px 0; }
-.empty { padding: 32px 0; }
-.dim { opacity: .7; }
-.title { font-weight: bold; }
+window {
+  background: var(--bg); color: var(--fg); backdrop-filter: none;
+  font-family: "Courier Prime", monospace; font-size: 1.1em;
+}
 
 button, list, row { all: unset; }
 
-.covers { padding: 6px; }
-.cover { background: var(--panel); outline: 1px solid var(--muted); margin-bottom: 8px; }
+.screen { padding: 28px 40px 0; }
+.panel, .sheet { background: var(--bg); }
+.dim { opacity: .65; }
+row:focus .dim, button:focus .item + .dim { opacity: 1; }
+.title { font-weight: bold; }
+.empty { padding: 24px 12px; }
+
+.header { border-bottom: 2px solid var(--fg); padding: 0 12px 10px; margin-bottom: 16px; }
+.name { font-weight: bold; font-size: 1.4em; }
+.stripes { min-height: 13px; margin: 0 14px; background: repeating-linear-gradient(to bottom, var(--fg) 0 1px, transparent 1px 4px); }
+
+.status { padding: 8px 16px; }
+.screen > .status, .sheet > .status { border-top: 1px solid var(--fg); padding: 10px 12px; margin-top: 12px; }
+
+.covers { padding: 12px; }
+.cover { outline: 1px solid var(--fg); box-shadow: 5px 5px 0 1px color-mix(in srgb, var(--fg) 35%, transparent); margin-bottom: 14px; }
 .plain-cover { padding: 12px; }
-.covers button:hover .cover { outline-color: var(--fg); }
-.covers button:focus .cover { outline: 3px solid var(--accent); outline-offset: 2px; }
-.covers button:focus .title { color: var(--accent); }
+.covers button:hover .cover { outline-width: 2px; }
+.covers button:focus .cover { outline-width: 3px; box-shadow: 6px 6px 0 3px var(--fg); }
+.covers button:focus .title { background: var(--fg); color: var(--bg); }
 
-.menu { margin-top: 32px; }
-.item, row { padding: 6px 12px; }
-.menu button:hover, row:hover { background: var(--panel); }
-.menu button:focus, row:focus { background: var(--accent); color: var(--bg); }
+progressbar, progressbar trough, progressbar progress { all: unset; min-height: 7px; min-width: 0; }
+progressbar trough { background: repeating-linear-gradient(to right, color-mix(in srgb, var(--fg) 20%, transparent) 0 4px, transparent 4px 6px); }
+progressbar progress { background: repeating-linear-gradient(to right, var(--fg) 0 4px, transparent 4px 6px); }
 
-.shelf { opacity: .7; padding: 16px 12px 4px; }
+.menu { margin-top: 16px; }
+.menu button, row { padding: 9px 12px; border-bottom: 1px dotted color-mix(in srgb, var(--fg) 45%, transparent); }
+.menu button:hover, row:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.menu button:focus, row:focus { background: var(--fg); color: var(--bg); }
+
+.section { font-weight: bold; padding: 18px 12px 6px; }
+
+.sheet { border-top: 2px solid var(--fg); padding: 16px 40px 0; }
 
 entry {
-  background: none; color: inherit; box-shadow: none; outline: none;
-  border: none; border-bottom: 1px solid var(--muted); border-radius: 0;
+  background: none; color: inherit; box-shadow: none; outline: none; padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--fg) 40%, transparent); border-radius: 0;
 }
-entry:focus-within { border-bottom-color: var(--accent); }
-entry selection { background: var(--accent); color: var(--bg); }
+entry:focus-within { border-color: var(--fg); }
+entry selection { background: var(--fg); color: var(--bg); }
+.screen > entry { margin-bottom: 8px; }

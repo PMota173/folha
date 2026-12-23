@@ -7,12 +7,10 @@ pub fn dir() -> PathBuf {
     glib::home_dir().join(".local/state/omarchy/current")
 }
 
+/// Ink and paper: everything is drawn with the theme's two basic colors.
 pub struct Theme {
     pub background: String,
     foreground: String,
-    accent: String,
-    muted: String,
-    panel: String,
 }
 
 impl Theme {
@@ -31,26 +29,22 @@ impl Theme {
                 .unwrap_or(fallback)
                 .to_owned()
         };
-        let background = color("background", "#1a1b26");
-        let foreground = color("foreground", "#a9b1d6");
-        Theme {
-            accent: color("accent", &foreground),
-            muted: color("muted", &foreground),
-            panel: color("lighter_background", &background),
-            background,
-            foreground,
-        }
+        Theme { background: color("background", "#1a1b26"), foreground: color("foreground", "#a9b1d6") }
+    }
+
+    /// The darker and the lighter of the two colors.
+    pub fn tones(&self) -> [[u8; 3]; 2] {
+        let mut tones = [&self.background, &self.foreground].map(|color| {
+            let color = gdk::RGBA::parse(color).unwrap_or(gdk::RGBA::BLACK);
+            [color.red(), color.green(), color.blue()].map(|part| (part * 255.0).round() as u8)
+        });
+        tones.sort_by_key(|tone| tone.iter().map(|part| u32::from(*part)).sum::<u32>());
+        tones
     }
 
     /// The colors as CSS variables, for both stylesheets.
     fn variables(&self) -> String {
-        let Theme { background, foreground, accent, muted, panel } = self;
-        format!(
-            ":root {{
-                --bg: {background}; --fg: {foreground}; --accent: {accent};
-                --muted: {muted}; --panel: {panel};
-            }}\n"
-        )
+        format!(":root {{ --bg: {}; --fg: {}; }}\n", self.background, self.foreground)
     }
 
     pub fn window_css(&self) -> String {
@@ -68,9 +62,10 @@ mod tests {
 
     #[test]
     fn takes_colors_and_rejects_anything_else() {
-        let theme = Theme::parse("background = \"#ffffff\" # claro\naccent = \"red; } * { display: none\"");
+        let theme = Theme::parse("background = \"#ffffff\" # claro\nforeground = \"red; } * { display: none\"");
         assert_eq!(theme.background, "#ffffff");
-        assert_eq!(theme.accent, theme.foreground);
+        assert_eq!(theme.foreground, "#a9b1d6");
+        assert_eq!(theme.tones(), [[0xa9, 0xb1, 0xd6], [255; 3]]);
         assert_eq!(Theme::parse("não é toml").background, "#1a1b26");
     }
 }

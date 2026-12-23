@@ -4,7 +4,7 @@
   const send = (message) =>
     webkit.messageHandlers.folha.postMessage(JSON.stringify({ path: location.pathname, ...message }));
   const range = document.createRange();
-  let page = 0, pages = 1, offset = 0;
+  let page = 0, pages = 1, offset = 0, fresh = true;
 
   const left = () => document.body.getBoundingClientRect().left;
   // innerWidth is rounded, and with scaled text the error would add up page after page.
@@ -93,7 +93,8 @@
     const start = offsetOf(page);
     // Past the end on the last page, so that it holds even an empty chapter's only offset.
     const end = page + 1 < pages ? offsetOf(page + 1) : Number.MAX_SAFE_INTEGER;
-    send({ page, pages, offset, start, end, text: excerpt(start) });
+    send({ page, pages, offset, start, end, text: excerpt(start), fresh });
+    fresh = false;
   }
 
   // An image counts as one character, so positions in here are offsets.
@@ -115,11 +116,7 @@
     return tidy(text).trim().slice(0, 120);
   }
 
-  // Selects what a search found, so it stands out.
-  function select(from, length) {
-    const selection = getSelection();
-    selection.removeAllRanges();
-    if (!length) return;
+  function rangeAt(from, length) {
     const found = new Range();
     for (const unit of units()) {
       const end = unit.start + unit.length;
@@ -127,10 +124,67 @@
       if (unit.start <= from) found.setStart(unit.node, from - unit.start);
       if (end >= from + length) {
         found.setEnd(unit.node, Math.max(0, from + length - unit.start));
-        selection.addRange(found);
-        return;
+        return found;
       }
     }
+  }
+
+  function select(from, length) {
+    const selection = getSelection();
+    selection.removeAllRanges();
+    const found = length && rangeAt(from, length);
+    if (found) selection.addRange(found);
+  }
+
+  // What the keyboard can select, as [offset, length, is code]: sentences of text and lines of code.
+  let parts;
+  function split() {
+    if (parts) return;
+    parts = [];
+    const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
+    let block, code, start, text = "";
+    const flush = () => {
+      const pieces = code ? text.match(/.*\n?/g) : Array.from(sentences.segment(text), (s) => s.segment);
+      let at = start;
+      for (const piece of pieces) {
+        const skipped = code ? 0 : piece.length - piece.trimStart().length;
+        const length = piece.trimEnd().length - skipped;
+        if (length > 0) parts.push([at + skipped, length, code]);
+        at += piece.length;
+      }
+      text = "";
+    };
+    for (const unit of units()) {
+      const shown = unit.text && (rects(unit).length || !unit.node.data.trim());
+      let owner = shown ? unit.node.parentElement : null;
+      while (owner && /^(inline|contents|ruby)/.test(getComputedStyle(owner).display)) owner = owner.parentElement;
+      if (owner !== block) {
+        flush();
+        block = owner;
+        start = unit.start;
+        code = owner && /^(pre|pre-wrap|break-spaces)$/.test(getComputedStyle(owner).whiteSpace);
+      }
+      if (owner) text += unit.node.data;
+    }
+    flush();
+  }
+
+  // The parts the selection goes from and to, or the exact text chosen with the mouse.
+  let anchor = 0, head = 0, exact = null;
+  function chosen() {
+    if (exact) return exact;
+    const [first, last] = [parts[Math.min(anchor, head)], parts[Math.max(anchor, head)]];
+    return [first[0], last[0] + last[1] - first[0]];
+  }
+
+  function adopt(selected) {
+    let from, to;
+    for (const { node, text, start, length } of units()) {
+      if (!text || !selected.intersectsNode(node)) continue;
+      from ??= start + (node === selected.startContainer ? selected.startOffset : 0);
+      to = start + (node === selected.endContainer ? selected.endOffset : length);
+    }
+    return to > from ? [from, to - from] : null;
   }
 
   // Goes where a query like "?at=120&len=5" or "?id=intro" says.
@@ -156,8 +210,42 @@
     open(element ? column(element.getBoundingClientRect().left, left()) : 0);
   }
 
+  const ready = () => "folha" in document.documentElement.dataset;
+
   globalThis.folha = {
     go,
+    relayout,
+    // Starts choosing text, from the mouse selection or the first sentence of the page. False if there is none.
+    choose() {
+      split();
+      if (!parts.length) return false;
+      const selection = getSelection();
+      exact = selection.isCollapsed ? null : adopt(selection.getRangeAt(0));
+      const from = exact ? exact[0] : offsetOf(page);
+      const first = parts.findIndex(([at, length]) => (exact ? at + length > from : at >= from));
+      anchor = head = first < 0 ? parts.length - 1 : first;
+      select(...chosen());
+      return true;
+    },
+    move(step, extend) {
+      exact = null;
+      head = Math.min(Math.max(head + step, 0), parts.length - 1);
+      if (!extend) anchor = head;
+      select(...chosen());
+      const target = pageOf(parts[head][0]);
+      if (target !== page) open(target);
+    },
+    chosen() {
+      const [from, length] = chosen();
+      const code = parts.slice(Math.min(anchor, head), Math.max(anchor, head) + 1).every((part) => part[2]);
+      const text = textOf(document.body).slice(from, from + length);
+      return JSON.stringify([from, length, code ? text : tidy(text).trim()]);
+    },
+    unselect: () => getSelection().removeAllRanges(),
+    paint(highlights) {
+      const ranges = highlights.map(([from, length]) => rangeAt(from, length)).filter(Boolean);
+      CSS.highlights.set("folha", new Highlight(...ranges));
+    },
     // How many of these elements, in order, start on this page or before it.
     reached(ids) {
       const origin = left();
@@ -204,8 +292,16 @@
     send({ link: url.href });
   }, true);
 
+  // One page for each move of the wheel or the fingers, however long it goes on.
+  let lastWheel = 0;
+  addEventListener("wheel", (event) => {
+    const started = event.timeStamp - lastWheel > 150;
+    lastWheel = event.timeStamp;
+    if (started && ready() && event.deltaY) folha.turn(Math.sign(event.deltaY));
+  }, { passive: true });
+
   function relayout() {
-    if (!("folha" in document.documentElement.dataset)) return;
+    if (!ready()) return;
     measure();
     show(pageOf(offset));
   }

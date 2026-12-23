@@ -33,6 +33,18 @@ pub struct Mark {
     pub text: String,
 }
 
+/// A passage kept from a book.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Highlight {
+    pub chapter: usize,
+    pub offset: u64,
+    pub len: u64,
+    pub percent: f64,
+    pub section: String,
+    pub text: String,
+    pub note: String,
+}
+
 pub fn load(file: &Path) -> io::Result<State> {
     match fs::read(file) {
         Ok(data) => Ok(State(serde_json::from_slice(&data).unwrap_or_else(|e| {
@@ -74,6 +86,30 @@ impl State {
             .collect()
     }
 
+    pub fn highlights(&self, key: &str) -> Vec<Highlight> {
+        let highlights = self.0["highlights"][key].as_array();
+        highlights
+            .into_iter()
+            .flatten()
+            .filter_map(|saved| {
+                let text = |field: &str| saved[field].as_str().unwrap_or_default().to_owned();
+                Some(Highlight {
+                    chapter: saved["chapter"].as_u64()? as usize,
+                    offset: saved["offset"].as_u64()?,
+                    len: saved["len"].as_u64()?,
+                    percent: saved["percent"].as_f64().unwrap_or(0.0),
+                    section: text("section"),
+                    text: text("text"),
+                    note: text("note"),
+                })
+            })
+            .collect()
+    }
+
+    pub fn setting(&self, name: &str) -> Option<usize> {
+        self.0["settings"][name].as_u64().map(|value| value as usize)
+    }
+
     /// Files read before, which may live outside the library.
     pub fn paths(&self) -> Vec<PathBuf> {
         let positions = self.0["positions"].as_object();
@@ -101,6 +137,33 @@ pub fn save_marks(file: &Path, key: &str, marks: &[Mark]) -> io::Result<()> {
         .iter()
         .map(|mark| json!({ "chapter": mark.chapter, "offset": mark.offset, "percent": mark.percent, "text": mark.text }))
         .collect();
+    write(file, &state)
+}
+
+/// Saves what `change` makes of the book's highlights, in reading order.
+pub fn change_highlights(file: &Path, key: &str, change: impl FnOnce(&mut Vec<Highlight>)) -> io::Result<()> {
+    let state = load(file)?;
+    let mut highlights = state.highlights(key);
+    change(&mut highlights);
+    highlights.sort_by_key(|h| (h.chapter, h.offset));
+    let State(mut state) = state;
+    ensure_object(&mut state, "highlights");
+    state["highlights"][key] = highlights
+        .iter()
+        .map(|h| {
+            json!({
+                "chapter": h.chapter, "offset": h.offset, "len": h.len, "percent": h.percent,
+                "section": h.section, "text": h.text, "note": h.note,
+            })
+        })
+        .collect();
+    write(file, &state)
+}
+
+pub fn save_setting(file: &Path, name: &str, value: usize) -> io::Result<()> {
+    let State(mut state) = load(file)?;
+    ensure_object(&mut state, "settings");
+    state["settings"][name] = json!(value);
     write(file, &state)
 }
 
@@ -145,6 +208,17 @@ mod tests {
         assert_eq!(state.marks("a"), marks);
         assert_eq!(state.position("a").offset, 121);
         assert!(state.marks("b").is_empty());
+
+        let highlight = |chapter, text: &str| Highlight {
+            chapter, offset: 5, len: 3, percent: 7.5, section: "Um".into(), text: text.into(), note: "nota".into(),
+        };
+        change_highlights(&file, "a", |all| all.push(highlight(2, "depois"))).unwrap();
+        change_highlights(&file, "a", |all| all.push(highlight(1, "antes"))).unwrap();
+        save_setting(&file, "size", 4).unwrap();
+        let state = load(&file).unwrap();
+        assert_eq!(state.highlights("a"), [highlight(1, "antes"), highlight(2, "depois")]);
+        assert_eq!((state.setting("size"), state.setting("font")), (Some(4), None));
+        assert_eq!(state.marks("a").len(), 1);
 
         fs::write(&file, "{ metade").unwrap();
         save(&file, Path::new("/a.epub"), "a", 4, 1, 50.0).unwrap();

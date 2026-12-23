@@ -10,6 +10,8 @@ const MAX_DEPTH: usize = 6;
 #[derive(Clone, PartialEq)]
 pub struct Entry {
     pub path: PathBuf,
+    /// What its position and highlights are saved under.
+    pub key: String,
     /// Folder inside ~/Books; empty for books at the top.
     pub shelf: String,
     pub title: String,
@@ -48,12 +50,12 @@ fn entry(root: &Path, path: PathBuf, state: &State) -> Entry {
     match Epub::open(&path) {
         Ok(book) => {
             let position = state.position(&book.key);
-            let Epub { title, author, .. } = book;
-            Entry { path, shelf, title, author, percent: position.percent, at: position.at, error: None }
+            let Epub { key, title, author, .. } = book;
+            Entry { path, key, shelf, title, author, percent: position.percent, at: position.at, error: None }
         }
         Err(e) => {
             let title = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            Entry { path, shelf, title, author: String::new(), percent: None, at: 0, error: Some(e) }
+            Entry { path, key: String::new(), shelf, title, author: String::new(), percent: None, at: 0, error: Some(e) }
         }
     }
 }
@@ -108,7 +110,7 @@ mod tests {
     #[test]
     fn recent_puts_the_last_read_first_and_new_books_last() {
         let book = |title: &str, percent, at| Entry {
-            path: PathBuf::new(), shelf: String::new(), title: title.into(), author: String::new(),
+            path: PathBuf::new(), key: String::new(), shelf: String::new(), title: title.into(), author: String::new(),
             percent, at, error: None,
         };
         let books = [book("novo", None, 0), book("antigo", Some(1.0), 10), book("atual", Some(5.0), 20)];

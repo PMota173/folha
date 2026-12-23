@@ -1,11 +1,11 @@
-use std::{cell::{Cell, RefCell}, path::{Path, PathBuf}, rc::Rc};
+use std::{cell::{Cell, RefCell}, path::{Path, PathBuf}, rc::{Rc, Weak}};
 
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 use serde_json::Value;
 use webkit6::{NetworkSession, PolicyDecisionType, UserContentInjectedFrames, UserScript,
     UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebContext, WebView, prelude::*};
 
-use crate::{epub::Epub, panel::{Panel, Row}, state::{self, Mark}, theme::Theme};
+use crate::{epub::{Epub, Heading}, panel::{Panel, Row, filled, label}, settings::Settings, state::{self, Highlight, Mark}, theme::Theme};
 
 /// More than this and the search words are too common to help.
 const MAX_HITS: usize = 300;
@@ -23,16 +23,25 @@ struct Page {
     percent: f64,
     text: String,
     status: String,
+    /// Heading the page is under.
+    section: String,
 }
 
+/// Where a row leads: a chapter and a query for the page.
+type Target = (usize, String);
+
 pub struct Reader {
-    path: PathBuf,
-    book: Rc<RefCell<Epub>>,
+    pub path: PathBuf,
+    book: RefCell<Epub>,
+    headings: Vec<Heading>,
     view: WebView,
+    progress: gtk::ProgressBar,
+    place: gtk::Label,
     status: gtk::Label,
     /// The view and its status line, under the panel.
     layout: gtk::Box,
     panel: Panel,
+    targets: RefCell<Vec<Target>>,
     pub widget: gtk::Overlay,
     chapter: Cell<usize>,
     /// Between asking for a chapter and hearing back from it.
@@ -41,19 +50,35 @@ pub struct Reader {
     marks: RefCell<Vec<Mark>>,
     /// Chapters and offsets to return to after a jump.
     trail: RefCell<Vec<(usize, u64)>>,
+    /// Whether the keys are choosing text to highlight.
+    choosing: Cell<bool>,
+    /// Asks for a note on the highlight at this chapter and offset.
+    ask_note: Box<dyn Fn(usize, u64)>,
 }
 
 impl Reader {
-    pub fn open(path: &Path, theme: &Theme) -> Result<Rc<Self>, String> {
-        let book = Rc::new(RefCell::new(Epub::open(path)?));
-        let view = web_view(&book, theme);
-        let status = gtk::Label::builder().xalign(1.0).hexpand(true).build();
-        status.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+    pub fn open(
+        path: &Path,
+        theme: &Theme,
+        settings: &Settings,
+        ask_note: impl Fn(usize, u64) + 'static,
+    ) -> Result<Rc<Self>, String> {
+        let book = RefCell::new(Epub::open(path)?);
+        let headings = book.borrow_mut().contents();
+        let view = VIEW.with(Clone::clone);
+        if let Some(previous) = view.parent().and_downcast::<gtk::Box>() {
+            previous.remove(&view);
+        }
+        let progress = gtk::ProgressBar::builder().fraction(filled(0.0)).build();
+        let place = label("", "dim");
+        place.set_hexpand(true);
+        let status = gtk::Label::new(None);
         let footer = gtk::Box::builder().spacing(16).css_classes(["status"]).build();
-        footer.append(&gtk::Label::new(Some("? teclas")));
+        footer.append(&place);
         footer.append(&status);
         let layout = gtk::Box::new(gtk::Orientation::Vertical, 0);
         layout.append(&view);
+        layout.append(&progress);
         layout.append(&footer);
         let panel = Panel::new();
         let widget = gtk::Overlay::builder().child(&layout).build();
@@ -65,46 +90,35 @@ impl Reader {
         let reader = Rc::new(Reader {
             path: std::path::absolute(path).unwrap_or_else(|_| path.to_owned()),
             book,
+            headings,
             view: view.clone(),
+            progress,
+            place,
             status,
             layout,
             panel,
+            targets: RefCell::default(),
             widget,
             chapter: Cell::new(0),
             loading: Cell::new(false),
             page: RefCell::default(),
             marks: RefCell::new(marks),
             trail: RefCell::default(),
+            choosing: Cell::new(false),
+            ask_note: Box::new(ask_note),
         });
-        let content = view.user_content_manager().expect("a web view always has one");
-        let weak = Rc::downgrade(&reader);
-        content.connect_script_message_received(Some("folha"), move |_, value| {
-            if let (Some(reader), Ok(value)) = (weak.upgrade(), serde_json::from_str(&value.to_str())) {
-                reader.message(&value);
-            }
-        });
-        let weak = Rc::downgrade(&reader);
-        view.connect_load_failed(move |_, _, _, error| {
-            // Asking for another chapter cancels the previous one; that isn't a failure.
-            if let Some(reader) = weak.upgrade().filter(|_| !error.matches(webkit6::NetworkError::Cancelled)) {
-                reader.loading.set(false);
-                reader.status.set_text(&format!("não consegui abrir o capítulo: {}", error.message()));
-            }
-            true
-        });
-        let weak = Rc::downgrade(&reader);
-        view.connect_web_process_terminated(move |_, _| {
-            if let Some(reader) = weak.upgrade() {
-                reader.loading.set(false);
-                reader.status.set_text("o leitor travou neste capítulo; feche e abra de novo");
-            }
-        });
+        // Until the page arrives, the view still shows the previous book.
+        view.set_opacity(0.0);
+        OPEN.set(Rc::downgrade(&reader));
+        dress(&view, theme, settings);
 
         let weak = Rc::downgrade(&reader);
-        reader.panel.connect_chosen(move |chapter, target| {
-            if let Some(reader) = weak.upgrade() {
+        reader.panel.connect_chosen(move |row| {
+            let Some(reader) = weak.upgrade() else { return };
+            let target = reader.targets.borrow().get(row).cloned();
+            if let Some((chapter, target)) = target {
                 reader.close_panel();
-                reader.jump(chapter, target);
+                reader.jump(chapter, &target);
             }
         });
         let weak = Rc::downgrade(&reader);
@@ -125,8 +139,15 @@ impl Reader {
         self.view.grab_focus();
     }
 
-    pub fn dress(&self, theme: &Theme) {
-        dress(&self.view, theme);
+    pub fn key_in_state(&self) -> String {
+        self.book.borrow().key.clone()
+    }
+
+    pub fn dress(&self, theme: &Theme, settings: &Settings) {
+        dress(&self.view, theme, settings);
+        if !self.loading.get() {
+            self.run("folha.relayout()", |_| {});
+        }
     }
 
     /// `target` is the query: `?at=…`, `?id=…`, or nothing. Never a `#id`, which WebKit would scroll to.
@@ -158,7 +179,7 @@ impl Reader {
     }
 
     /// Like `go`, but leaves a way back.
-    fn jump(&self, chapter: usize, target: &str) {
+    pub fn jump(&self, chapter: usize, target: &str) {
         self.trail.borrow_mut().push((self.chapter.get(), self.page.borrow().offset));
         self.go(chapter, target);
     }
@@ -180,6 +201,10 @@ impl Reader {
             }
             return self.panel.key(key);
         }
+        if self.choosing.get() {
+            self.choose_key(key, shift);
+            return Some(true);
+        }
         match key {
             Key::space if shift => self.turn(-1),
             Key::j | Key::l | Key::space | Key::Down | Key::Right | Key::Page_Down => self.turn(1),
@@ -190,6 +215,7 @@ impl Reader {
                 self.layout.set_can_focus(false);
                 self.panel.show_search();
             }
+            Key::v => self.choose(),
             Key::m => self.toggle_mark(),
             Key::b => self.show_marks(),
             Key::question => self.show_keys(),
@@ -198,10 +224,96 @@ impl Reader {
         Some(true)
     }
 
-    fn show_panel(&self, name: &str, nothing: &str, rows: Vec<Row>, selected: usize) {
+    fn show_panel(&self, name: &str, nothing: &str, rows: Vec<Row>, targets: Vec<Target>, selected: usize) {
         // Otherwise the selection could walk into the page underneath.
         self.layout.set_can_focus(false);
-        self.panel.show(name, nothing, rows, selected);
+        let hint = if targets.is_empty() { "esc volta" } else { "enter abre · esc volta" };
+        self.targets.replace(targets);
+        self.panel.show(name, nothing, hint, rows, selected);
+    }
+
+    fn choose(self: &Rc<Self>) {
+        if self.loading.get() {
+            return;
+        }
+        let reader = self.clone();
+        self.run("folha.choose()", move |some| {
+            if some.as_deref() == Some("true") {
+                reader.choosing.set(true);
+                reader.show_status();
+            }
+        });
+    }
+
+    fn stop_choosing(&self) {
+        self.choosing.set(false);
+        self.run("folha.unselect()", |_| {});
+        self.show_status();
+    }
+
+    fn choose_key(self: &Rc<Self>, key: gdk::Key, shift: bool) {
+        use gdk::Key;
+        let step = match key.to_lower() {
+            Key::j | Key::l | Key::Down | Key::Right => 1,
+            Key::k | Key::h | Key::Up | Key::Left => -1,
+            Key::Escape | Key::v | Key::q => return self.stop_choosing(),
+            Key::Return | Key::KP_Enter => return self.highlight(false),
+            Key::n => return self.highlight(true),
+            _ => return,
+        };
+        self.run(&format!("folha.move({step}, {shift})"), |_| {});
+    }
+
+    fn highlight(self: &Rc<Self>, with_note: bool) {
+        let reader = self.clone();
+        self.run("folha.chosen()", move |chosen| {
+            let chosen = chosen.and_then(|c| serde_json::from_str::<(u64, u64, String)>(&c).ok());
+            let Some((offset, len, text)) = chosen else { return };
+            let chapter = reader.chapter.get();
+            let new = {
+                let page = reader.page.borrow();
+                Highlight {
+                    chapter, offset, len, percent: page.percent, section: page.section.clone(), text, note: String::new(),
+                }
+            };
+            let key = reader.key_in_state();
+            let saved = state::change_highlights(&state::file(), &key, |all| {
+                // Highlighting from the same place again keeps the note.
+                let old = all.iter().position(|h| (h.chapter, h.offset) == (chapter, offset)).map(|i| all.remove(i));
+                all.push(Highlight { note: old.map(|h| h.note).unwrap_or_default(), ..new });
+            });
+            reader.stop_choosing();
+            match saved {
+                Ok(()) => {
+                    reader.paint();
+                    if with_note {
+                        (reader.ask_note)(chapter, offset);
+                    }
+                }
+                Err(e) => reader.place.set_text(&format!("não consegui salvar o destaque: {e}")),
+            }
+        });
+    }
+
+    /// Draws the chapter's highlights.
+    pub fn paint(&self) {
+        let state = state::load(&state::file()).unwrap_or_default();
+        let highlights = state.highlights(&self.book.borrow().key);
+        let here = highlights.iter().filter(|h| h.chapter == self.chapter.get());
+        let ranges: Vec<Value> = here.map(|h| serde_json::json!([h.offset, h.len])).collect();
+        self.run(&format!("folha.paint({})", Value::from(ranges)), |_| {});
+    }
+
+    /// Finds the heading the page is under: all those of earlier chapters, plus the ones reached in this one.
+    fn find_section(self: &Rc<Self>, found: impl FnOnce(&Rc<Self>, Option<usize>) + 'static) {
+        let current = self.chapter.get();
+        let ids: Vec<_> = self.headings.iter().filter(|h| h.chapter == current).map(|h| h.id.as_str()).collect();
+        let before = self.headings.iter().filter(|h| h.chapter < current).count();
+        let reader = self.clone();
+        self.run(&format!("folha.reached({})", Value::from(ids)), move |reached| {
+            let reached = reached.and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+            found(&reader, (before + reached).checked_sub(1));
+        });
     }
 
     fn close_panel(&self) {
@@ -214,60 +326,58 @@ impl Reader {
         if self.loading.get() {
             return;
         }
-        let headings = self.book.borrow_mut().contents();
-        let current = self.chapter.get();
-        let ids: Vec<_> = headings.iter().filter(|h| h.chapter == current).map(|h| h.id.as_str()).collect();
-        let script = format!("folha.reached({})", Value::from(ids));
-        let reader = self.clone();
-        self.run(&script, move |reached| {
-            // The heading we are under: all those of earlier chapters, plus the ones reached in this one.
-            let reached = reached.and_then(|n| n.parse().ok()).unwrap_or(0);
-            let before = headings.iter().filter(|h| h.chapter < current).count();
-            let rows = headings
-                .into_iter()
+        self.find_section(|reader, section| {
+            let (rows, targets) = reader
+                .headings
+                .iter()
                 .map(|h| {
                     let id = escape(&h.id);
                     let target = if id.is_empty() { "?at=0".into() } else { format!("?id={id}") };
                     let text = glib::markup_escape_text(&h.title).into();
-                    Row { text, detail: String::new(), depth: h.depth, target: Some((h.chapter, target)) }
+                    (Row { text, depth: h.depth, ..Row::default() }, (h.chapter, target))
                 })
-                .collect();
-            let selected = (before + reached).saturating_sub(1);
-            reader.show_panel("sumário", "Este livro não tem sumário.", rows, selected);
+                .unzip();
+            reader.show_panel("Sumário", "Este livro não tem sumário.", rows, targets, section.unwrap_or(0));
         });
     }
 
     fn show_marks(&self) {
-        let book = self.book.borrow();
+        let chapters = self.book.borrow().spine.len();
         let marks = self.marks.borrow();
-        let row = |mark: &Mark| Row {
-            text: glib::markup_escape_text(&mark.text).into(),
-            detail: format!("{:.0}%", mark.percent),
-            depth: 0,
-            target: (mark.chapter < book.spine.len()).then(|| (mark.chapter, format!("?at={}", mark.offset))),
-        };
-        self.show_panel("marcadores", "Nenhum marcador. Na página, m marca e desmarca.", marks.iter().map(row).collect(), 0);
+        let (rows, targets) = marks
+            .iter()
+            .filter(|mark| mark.chapter < chapters)
+            .map(|mark| {
+                let text = glib::markup_escape_text(&mark.text).into();
+                let row = Row { text, detail: format!("{:.0}%", mark.percent), ..Row::default() };
+                (row, (mark.chapter, format!("?at={}", mark.offset)))
+            })
+            .unzip();
+        self.show_panel("Marcadores", "Nenhum marcador. Na página, m marca e desmarca.", rows, targets, 0);
     }
 
     fn show_keys(&self) {
         let keys = [
-            ("j  espaço", "próxima página"),
-            ("k", "página anterior"),
-            ("t", "sumário"),
-            ("/", "buscar no livro"),
-            ("m", "marcar ou desmarcar a página"),
-            ("b", "marcadores"),
-            ("backspace", "voltar para antes do salto"),
-            ("esc", "tela inicial"),
-            ("q", "sair"),
+            ("Páginas", "j  espaço", "próxima"),
+            ("Páginas", "k", "anterior"),
+            ("Páginas", "backspace", "voltar para antes do salto"),
+            ("Ir para", "t", "sumário"),
+            ("Ir para", "/", "busca no livro"),
+            ("Ir para", "b", "marcadores"),
+            ("Ir para", "d", "destaques"),
+            ("Guardar", "m", "marcar ou desmarcar a página"),
+            ("Guardar", "v", "escolher um trecho para destacar"),
+            ("Aparência", "a", "ajustes"),
+            ("Aparência", "+  −", "tamanho do texto"),
+            ("Sair", "esc", "tela inicial"),
+            ("Sair", "q", "fechar"),
         ];
-        let row = |(key, action): (&str, &str)| Row {
-            text: format!("{key:<12}{action}"),
-            detail: String::new(),
-            depth: 0,
-            target: None,
+        let row = |(section, key, action): (&str, &str, &str)| Row {
+            text: format!("{key:<14}{action}"),
+            section: section.into(),
+            ..Row::default()
         };
-        self.show_panel("teclas", "", keys.into_iter().map(row).collect(), 0);
+        self.show_panel("Teclas", "", keys.into_iter().map(row).collect(), vec![], 0);
     }
 
     fn toggle_mark(&self) {
@@ -288,7 +398,7 @@ impl Reader {
                 self.marks.replace(marks);
                 self.show_status();
             }
-            Err(e) => self.status.set_text(&format!("não consegui salvar o marcador: {e}")),
+            Err(e) => self.place.set_text(&format!("não consegui salvar o marcador: {e}")),
         }
     }
 
@@ -313,23 +423,24 @@ impl Reader {
         self.run(&script, move |hits| {
             let hits: Vec<(usize, f64, u64, u64, String, String, String)> =
                 hits.and_then(|hits| serde_json::from_str(&hits).ok()).unwrap_or_default();
-            let rows = hits
+            let (rows, targets) = hits
                 .into_iter()
                 .map(|(chapter, fraction, at, len, before, hit, after)| {
                     let [before, hit, after] = [before, hit, after].map(|t| glib::markup_escape_text(&t));
-                    Row {
+                    let row = Row {
                         text: format!("{before}<b><u>{hit}</u></b>{after}"),
                         detail: format!("{:.0}%", 100.0 * reader.book.borrow().progress(chapter, fraction)),
-                        depth: 0,
-                        target: Some((chapter, format!("?at={at}&len={len}"))),
-                    }
+                        ..Row::default()
+                    };
+                    (row, (chapter, format!("?at={at}&len={len}")))
                 })
-                .collect();
+                .unzip();
+            reader.targets.replace(targets);
             reader.panel.show_results(rows, MAX_HITS);
         });
     }
 
-    fn message(&self, message: &Value) {
+    fn message(self: &Rc<Self>, message: &Value) {
         let path = book_path(message["path"].as_str().unwrap_or_default());
         // A page we already left may still have something to say.
         if self.book.borrow().spine[self.chapter.get()] != path {
@@ -345,7 +456,13 @@ impl Reader {
         } else if let Some(link) = message["link"].as_str() {
             self.follow(link);
         } else if let (Some(page), Some(pages)) = (message["page"].as_u64(), message["pages"].as_u64()) {
+            let fresh = message["fresh"] == true;
+            if self.loading.get() && !fresh {
+                // The page on its way out, laid out once more.
+                return;
+            }
             self.loading.set(false);
+            self.view.set_opacity(1.0);
             let number = |field: &str| message[field].as_u64().unwrap_or(0);
             let here = Page {
                 offset: number("offset"),
@@ -354,22 +471,33 @@ impl Reader {
                 percent: 0.0,
                 text: message["text"].as_str().unwrap_or_default().to_owned(),
                 status: String::new(),
+                section: String::new(),
             };
             self.arrived(page, pages.max(1), here);
+            if fresh {
+                self.paint();
+            }
         }
     }
 
-    fn arrived(&self, page: u64, pages: u64, mut here: Page) {
+    fn arrived(self: &Rc<Self>, page: u64, pages: u64, mut here: Page) {
         let book = self.book.borrow();
         let chapter = self.chapter.get();
         let percent = 100.0 * book.progress(chapter, (page + 1) as f64 / pages as f64);
         here.percent = percent;
-        here.status = format!("{} · {}/{pages} · {percent:.0}%", book.title, page + 1);
+        here.status = format!("{}/{pages} · {percent:.0}% · ? teclas", page + 1);
+        here.section = self.page.borrow().section.clone();
         if let Err(e) = state::save(&state::file(), &self.path, &book.key, chapter, here.offset, percent) {
             here.status = format!("não consegui salvar a posição: {e}");
         }
         self.page.replace(here);
+        self.progress.set_fraction(filled(percent));
         self.show_status();
+        self.find_section(|reader, section| {
+            let title = section.map(|i| reader.headings[i].title.clone()).unwrap_or_default();
+            reader.page.borrow_mut().section = title;
+            reader.show_status();
+        });
     }
 
     fn show_status(&self) {
@@ -378,6 +506,13 @@ impl Reader {
         let marked =
             self.marks.borrow().iter().any(|m| m.chapter == chapter && (page.start..page.end).contains(&m.offset));
         self.status.set_text(&format!("{}{}", if marked { "marcada · " } else { "" }, page.status));
+        if self.choosing.get() {
+            self.place.set_text("j k escolhe · J K estende · enter destaca · n com nota · esc cancela");
+        } else if page.section.is_empty() {
+            self.place.set_text(&self.book.borrow().title);
+        } else {
+            self.place.set_text(&page.section);
+        }
     }
 
     fn follow(&self, link: &str) {
@@ -405,12 +540,23 @@ fn book_path(path: &str) -> String {
     glib::Uri::unescape_string(path, None).map_or_else(|| path.to_owned(), Into::into)
 }
 
-fn web_view(book: &Rc<RefCell<Epub>>, theme: &Theme) -> WebView {
+thread_local! {
+    /// The reader the web view works for.
+    static OPEN: RefCell<Weak<Reader>> = RefCell::default();
+    /// One for the whole app: WebKit leaves the pages of a second one with no size, and so blank.
+    static VIEW: WebView = web_view();
+}
+
+fn open_reader() -> Option<Rc<Reader>> {
+    OPEN.with_borrow(Weak::upgrade)
+}
+
+fn web_view() -> WebView {
     let context = WebContext::new();
-    let book = book.clone();
-    context.register_uri_scheme("folha", move |request| {
+    context.register_uri_scheme("folha", |request| {
         let path = book_path(&request.path().unwrap_or_default());
-        match book.borrow_mut().resource(&path) {
+        let file = open_reader().ok_or("nenhum livro aberto".into());
+        match file.and_then(|reader| reader.book.borrow_mut().resource(&path)) {
             Ok((data, mime)) => {
                 let size = data.len() as i64;
                 let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(data));
@@ -438,7 +584,25 @@ fn web_view(book: &Rc<RefCell<Epub>>, theme: &Theme) -> WebView {
         &[],
         &[],
     ));
-    dress(&view, theme);
+    content.connect_script_message_received(Some("folha"), |_, value| {
+        if let (Some(reader), Ok(value)) = (open_reader(), serde_json::from_str(&value.to_str())) {
+            reader.message(&value);
+        }
+    });
+    view.connect_load_failed(|_, _, _, error| {
+        // Asking for another chapter cancels the previous one; that isn't a failure.
+        if let Some(reader) = open_reader().filter(|_| !error.matches(webkit6::NetworkError::Cancelled)) {
+            reader.loading.set(false);
+            reader.status.set_text(&format!("não consegui abrir o capítulo: {}", error.message()));
+        }
+        true
+    });
+    view.connect_web_process_terminated(|_, _| {
+        if let Some(reader) = open_reader() {
+            reader.loading.set(false);
+            reader.status.set_text("o leitor travou neste capítulo; feche e abra de novo");
+        }
+    });
     view.connect_context_menu(|_, _, _| true);
     view.connect_decide_policy(|_, decision, kind| {
         let navigation = decision.downcast_ref::<webkit6::NavigationPolicyDecision>();
@@ -456,14 +620,14 @@ fn web_view(book: &Rc<RefCell<Epub>>, theme: &Theme) -> WebView {
     view
 }
 
-fn dress(view: &WebView, theme: &Theme) {
+fn dress(view: &WebView, theme: &Theme, settings: &Settings) {
     if let Ok(color) = gdk::RGBA::parse(&theme.background) {
         view.set_background_color(&color);
     }
     let content = view.user_content_manager().expect("a web view always has one");
     content.remove_all_style_sheets();
     content.add_style_sheet(&UserStyleSheet::new(
-        &theme.page_css(),
+        &(settings.css() + &theme.page_css()),
         UserContentInjectedFrames::AllFrames,
         UserStyleLevel::User,
         &[],

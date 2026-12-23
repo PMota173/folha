@@ -1,7 +1,7 @@
 /* User stylesheet: with !important, it wins over whatever the book says. */
 
 :root {
-  --side: max(2rem, calc((100vw - 42rem) / 2));
+  --side: max(2rem, calc((100vw - var(--width)) / 2));
   --edge: 3rem;
 }
 
@@ -10,7 +10,7 @@ html {
   padding: 0 !important;
   height: 100vh !important;
   overflow: clip !important;
-  font-size: 19px !important;
+  font-size: var(--size) !important;
   color: var(--fg) !important;
   background: var(--bg) !important;
 }
@@ -28,8 +28,10 @@ body {
   column-fill: auto !important;
   font-family: "Noto Serif", serif !important;
   font-size: 1rem !important;
-  line-height: 1.6 !important;
+  line-height: var(--leading) !important;
 }
+
+p, li, dt, dd, blockquote { line-height: inherit !important; }
 
 /* Unseen until reader.js finds the right page. With visibility, the fonts would only load afterwards. */
 html:not([data-folha]) body { opacity: 0 !important; }
@@ -37,15 +39,17 @@ html:not([data-folha]) body { opacity: 0 !important; }
 *, ::before, ::after {
   color: inherit !important;
   background-color: transparent !important;
-  border-color: var(--muted) !important;
+  border-color: color-mix(in srgb, var(--fg) 45%, transparent) !important;
   text-shadow: none !important;
   box-shadow: none !important;
 }
 
 /* WebKit dims a selection that is fully opaque. */
-::selection { background-color: color-mix(in srgb, var(--accent) 99%, transparent) !important; color: var(--bg) !important; }
+::selection { background-color: color-mix(in srgb, var(--fg) 99%, transparent) !important; color: var(--bg) !important; }
 
-a[href] { color: var(--accent) !important; }
+::highlight(folha) { background-color: color-mix(in srgb, var(--fg) 24%, transparent); }
+
+a[href] { text-decoration: underline 1px !important; text-underline-offset: .2em !important; border-bottom: none !important; }
 
 pre, code, kbd, samp, tt,
 :is(pre, code, kbd, samp, tt) * { font-family: monospace !important; }
@@ -58,7 +62,7 @@ pre {
   hyphens: none !important;
   font-size: .8rem !important;
   line-height: 1.5 !important;
-  background-color: var(--panel) !important;
+  background-color: color-mix(in srgb, var(--fg) 8%, transparent) !important;
 }
 
 /* The room left is for margins and a caption: a figure taller than the page gets cut in two. */

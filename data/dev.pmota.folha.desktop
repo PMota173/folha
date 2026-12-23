@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=folha
+GenericName=Leitor de EPUB
+Comment=Lê os livros de ~/Books
+Exec=folha %f
+Icon=dev.pmota.folha
+Categories=Office;Viewer;
+MimeType=application/epub+zip;
+Keywords=livro;ler;epub;ebook;
+StartupWMClass=dev.pmota.folha
