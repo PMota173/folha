@@ -1,0 +1,32 @@
+window { background: var(--bg); color: var(--fg); font-family: monospace; }
+
+.screen { padding: 32px 40px 0; }
+.name { color: var(--accent); font-weight: bold; margin-bottom: 24px; }
+.status { padding: 6px 16px; opacity: .7; }
+.screen > .status { padding: 16px 0; }
+.empty { padding: 32px 0; }
+.dim { opacity: .7; }
+.title { font-weight: bold; }
+
+button, list, row { all: unset; }
+
+.covers { padding: 6px; }
+.cover { background: var(--panel); outline: 1px solid var(--muted); margin-bottom: 8px; }
+.plain-cover { padding: 12px; }
+.covers button:hover .cover { outline-color: var(--fg); }
+.covers button:focus .cover { outline: 3px solid var(--accent); outline-offset: 2px; }
+.covers button:focus .title { color: var(--accent); }
+
+.menu { margin-top: 32px; }
+.item, row { padding: 6px 12px; }
+.menu button:hover, row:hover { background: var(--panel); }
+.menu button:focus, row:focus { background: var(--accent); color: var(--bg); }
+
+.shelf { opacity: .7; padding: 16px 12px 4px; }
+
+entry {
+  background: none; color: inherit; box-shadow: none; outline: none;
+  border: none; border-bottom: 1px solid var(--muted); border-radius: 0;
+}
+entry:focus-within { border-bottom-color: var(--accent); }
+entry selection { background: var(--selection); }

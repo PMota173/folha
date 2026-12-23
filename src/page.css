@@ -1,0 +1,75 @@
+/* User stylesheet: with !important, it wins over whatever the book says. */
+
+:root {
+  --side: max(2rem, calc((100vw - 42rem) / 2));
+  --edge: 3rem;
+}
+
+html {
+  margin: 0 !important;
+  padding: 0 !important;
+  height: 100vh !important;
+  overflow: clip !important;
+  font-size: 19px !important;
+  color: var(--fg) !important;
+  background: var(--bg) !important;
+}
+
+/* Each column is one page, exactly one window wide counting the gap. */
+body {
+  box-sizing: border-box !important;
+  width: 100vw !important;
+  max-width: none !important;
+  height: 100vh !important;
+  margin: 0 !important;
+  padding: var(--edge) var(--side) !important;
+  columns: auto calc(100vw - 2 * var(--side)) !important;
+  column-gap: calc(2 * var(--side)) !important;
+  column-fill: auto !important;
+  font-family: "Noto Serif", serif !important;
+  font-size: 1rem !important;
+  line-height: 1.6 !important;
+}
+
+/* Hidden until reader.js finds the right page. */
+html:not([data-folha]) body { visibility: hidden !important; }
+
+*, ::before, ::after {
+  color: inherit !important;
+  background-color: transparent !important;
+  border-color: var(--muted) !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+}
+
+::selection { background-color: var(--selection) !important; }
+
+a[href] { color: var(--accent) !important; }
+
+pre, code, kbd, samp, tt,
+:is(pre, code, kbd, samp, tt) * { font-family: monospace !important; }
+
+pre {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  tab-size: 4 !important;
+  text-align: left !important;
+  hyphens: none !important;
+  font-size: .8rem !important;
+  line-height: 1.5 !important;
+  background-color: var(--panel) !important;
+}
+
+/* The room left is for margins and a caption: a figure taller than the page gets cut in two. */
+img, svg, video {
+  max-width: 100% !important;
+  max-height: max(40vh, calc(100vh - 2 * var(--edge) - 6rem)) !important;
+  object-fit: contain !important;
+  break-inside: avoid !important;
+}
+
+/* Diagrams with a transparent background are drawn in black. An svg around an image is a cover. */
+img, svg:not(:has(image)) { background-color: #fff !important; }
+
+table { max-width: 100% !important; }
+td, th { overflow-wrap: anywhere !important; }

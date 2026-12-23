@@ -1,0 +1,256 @@
+use std::{collections::HashMap, fs::File, io::Read, path::Path};
+
+use gtk4::glib;
+use roxmltree::{Document, ParsingOptions};
+use zip::ZipArchive;
+
+type Result<T> = std::result::Result<T, String>;
+
+/// No real book has a single file this big; a zip bomb does.
+const MAX_ENTRY: u64 = 256 * 1024 * 1024;
+
+pub struct Epub {
+    zip: ZipArchive<File>,
+    mimes: HashMap<String, String>,
+    pub title: String,
+    pub author: String,
+    cover: Option<String>,
+    /// Identifies the book even if the file is renamed or moved to another shelf.
+    pub key: String,
+    /// Paths inside the zip, in reading order.
+    pub spine: Vec<String>,
+    /// Uncompressed size of each chapter, used to weigh the progress.
+    pub sizes: Vec<u64>,
+}
+
+fn parse(xml: &str) -> std::result::Result<Document<'_>, roxmltree::Error> {
+    let options = ParsingOptions { allow_dtd: true, ..Default::default() };
+    Document::parse_with_options(xml, options)
+}
+
+fn unescape(href: &str) -> String {
+    glib::Uri::unescape_string(href, None).map_or_else(|| href.to_owned(), Into::into)
+}
+
+/// Resolves an href against the folder of the file that mentions it.
+fn resolve(base: &str, href: &str) -> String {
+    let mut parts: Vec<&str> = base.split('/').collect();
+    parts.pop();
+    let href = unescape(href.split('#').next().unwrap_or_default());
+    for part in href.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => drop(parts.pop()),
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
+impl Epub {
+    pub fn open(path: &Path) -> Result<Self> {
+        let file = File::open(path).map_err(|e| format!("não consegui abrir o arquivo: {e}"))?;
+        let zip = ZipArchive::new(file).map_err(|e| format!("não é um EPUB válido: {e}"))?;
+        let mut book = Epub {
+            zip,
+            mimes: HashMap::new(),
+            title: String::new(),
+            author: String::new(),
+            cover: None,
+            key: String::new(),
+            spine: vec![],
+            sizes: vec![],
+        };
+
+        let container = book.text("META-INF/container.xml")?;
+        let container = parse(&container).map_err(|e| format!("container.xml inválido: {e}"))?;
+        let opf_path = container
+            .descendants()
+            .find(|n| n.tag_name().name() == "rootfile")
+            .and_then(|n| n.attribute("full-path"))
+            .ok_or("container.xml não aponta para o livro")?;
+
+        let opf = book.text(opf_path)?;
+        let opf = parse(&opf).map_err(|e| format!("{opf_path} inválido: {e}"))?;
+        let field = |name: &str| {
+            opf.descendants()
+                .find(|n| n.tag_name().name() == name)
+                .and_then(|n| n.text())
+                .map(|t| t.trim().to_owned())
+                .filter(|t| !t.is_empty())
+        };
+        let file_name = path.file_stem().unwrap_or_default().to_string_lossy();
+        book.title = field("title").unwrap_or_else(|| file_name.clone().into_owned());
+        book.author = field("creator").unwrap_or_default();
+        // The title goes along because converters repeat identifiers across books.
+        let id = field("identifier").unwrap_or_else(|| file_name.into_owned());
+        book.key = format!("{id}|{}", book.title);
+
+        // EPUB 2 names the cover's id in a <meta>; EPUB 3 marks the item itself.
+        let cover_id = opf
+            .descendants()
+            .find(|n| n.tag_name().name() == "meta" && n.attribute("name") == Some("cover"))
+            .and_then(|n| n.attribute("content"));
+        let mut by_id = HashMap::new();
+        for item in opf.descendants().filter(|n| n.tag_name().name() == "item") {
+            let Some(href) = item.attribute("href") else { continue };
+            let full = resolve(opf_path, href);
+            let marked = item
+                .attribute("properties")
+                .is_some_and(|p| p.split_whitespace().any(|p| p == "cover-image"));
+            if marked || (book.cover.is_none() && cover_id.is_some() && item.attribute("id") == cover_id) {
+                book.cover = Some(full.clone());
+            }
+            if let Some(mime) = item.attribute("media-type") {
+                book.mimes.insert(full.clone(), mime.to_owned());
+            }
+            if let Some(id) = item.attribute("id") {
+                by_id.insert(id, full);
+            }
+        }
+        for itemref in opf.descendants().filter(|n| n.tag_name().name() == "itemref") {
+            let Some(path) = itemref.attribute("idref").and_then(|id| by_id.get(id)) else { continue };
+            let Ok(size) = book.zip.by_name(path).map(|f| f.size()) else { continue };
+            book.spine.push(path.clone());
+            book.sizes.push(size);
+        }
+        if book.spine.is_empty() {
+            return Err("o livro não tem nenhum capítulo".into());
+        }
+        if book.has_drm() {
+            return Err("este livro tem DRM e não pode ser aberto".into());
+        }
+        Ok(book)
+    }
+
+    /// encryption.xml alone isn't DRM: books also list obfuscated fonts there.
+    fn has_drm(&mut self) -> bool {
+        let Ok(xml) = self.text("META-INF/encryption.xml") else { return false };
+        let Ok(doc) = parse(&xml) else { return false };
+        doc.descendants()
+            .filter(|n| n.tag_name().name() == "CipherReference")
+            .filter_map(|n| n.attribute("URI"))
+            .any(|uri| self.spine.contains(&unescape(uri)))
+    }
+
+    fn bytes(&mut self, path: &str) -> Result<Vec<u8>> {
+        let entry = self.zip.by_name(path).map_err(|_| format!("falta {path} no livro"))?;
+        let mut data = vec![];
+        entry
+            .take(MAX_ENTRY + 1)
+            .read_to_end(&mut data)
+            .map_err(|e| format!("{path} está corrompido: {e}"))?;
+        if data.len() as u64 > MAX_ENTRY {
+            return Err(format!("{path} é grande demais"));
+        }
+        Ok(data)
+    }
+
+    pub fn cover(&mut self) -> Option<Vec<u8>> {
+        let path = self.cover.clone()?;
+        self.bytes(&path).ok()
+    }
+
+    fn text(&mut self, path: &str) -> Result<String> {
+        let data = self.bytes(path)?;
+        let text = String::from_utf8_lossy(&data);
+        Ok(text.trim_start_matches('\u{feff}').to_owned())
+    }
+
+    /// A file of the book and the type to serve it as.
+    pub fn resource(&mut self, path: &str) -> Result<(Vec<u8>, String)> {
+        let data = self.bytes(path)?;
+        let mut mime = self.mimes.get(path).cloned().unwrap_or_else(|| {
+            let (kind, _) = gtk4::gio::content_type_guess(Some(path), None::<&[u8]>);
+            gtk4::gio::content_type_get_mime_type(&kind)
+                .map_or_else(|| "application/octet-stream".into(), Into::into)
+        });
+        // WebKit shows an error page for broken XHTML; its HTML parser forgives it.
+        if mime == "application/xhtml+xml" && !well_formed(&String::from_utf8_lossy(&data)) {
+            mime = "text/html".into();
+        }
+        Ok((data, mime))
+    }
+
+    /// How much of the book is read, from 0 to 1.
+    pub fn progress(&self, chapter: usize, fraction: f64) -> f64 {
+        let total: u64 = self.sizes.iter().sum();
+        let before: u64 = self.sizes[..chapter].iter().sum();
+        (before as f64 + self.sizes[chapter] as f64 * fraction) / total.max(1) as f64
+    }
+}
+
+fn well_formed(xhtml: &str) -> bool {
+    match parse(xhtml.trim_start_matches('\u{feff}')) {
+        Ok(_) => true,
+        // WebKit knows entities like &nbsp; when the page declares the XHTML DTD.
+        Err(roxmltree::Error::UnknownEntityReference(..)) => xhtml.contains("//DTD XHTML"),
+        Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use std::{io::Write, path::PathBuf};
+    use zip::{ZipWriter, write::SimpleFileOptions};
+
+    pub fn write_book(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("folha-{}-{name}.epub", std::process::id()));
+        let mut zip = ZipWriter::new(File::create(&path).unwrap());
+        for (name, data) in files {
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(data.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    pub const CONTAINER: (&str, &str) = (
+        "META-INF/container.xml",
+        r#"<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>"#,
+    );
+    pub const OPF: (&str, &str) = (
+        "OPS/book.opf",
+        r#"<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata>
+        <dc:title> Livro </dc:title><dc:creator>Ana</dc:creator><meta name="cover" content="c"/><dc:identifier>x1</dc:identifier></metadata><manifest>
+        <item id="a" href="cap%20um.xhtml" media-type="application/xhtml+xml"/>
+        <item id="b" href="../dois.xhtml" media-type="application/xhtml+xml"/>
+        <item id="c" href="capa.png" media-type="image/png"/>
+        <item id="gone" href="sumiu.xhtml" media-type="application/xhtml+xml"/>
+        </manifest><spine><itemref idref="a"/><itemref idref="gone"/><itemref idref="b"/></spine></package>"#,
+    );
+
+    #[test]
+    fn reads_metadata_and_spine() {
+        let path = write_book(
+            "ok",
+            &[CONTAINER, OPF, ("OPS/cap um.xhtml", "<p>um</p>"), ("dois.xhtml", "<p>dois<br></p>"), ("OPS/capa.png", "png")],
+        );
+        let mut book = Epub::open(&path).unwrap();
+        assert_eq!(book.title, "Livro");
+        assert_eq!(book.key, "x1|Livro");
+        assert_eq!(book.author, "Ana");
+        assert_eq!(book.cover().unwrap(), b"png");
+        assert_eq!(book.spine, ["OPS/cap um.xhtml", "dois.xhtml"]);
+        assert_eq!(book.progress(0, 0.0), 0.0);
+        assert_eq!(book.progress(1, 1.0), 1.0);
+        assert_eq!(book.resource("OPS/cap um.xhtml").unwrap().1, "application/xhtml+xml");
+        assert_eq!(book.resource("dois.xhtml").unwrap().1, "text/html");
+        assert!(book.resource("nada").is_err());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn refuses_drm_and_garbage() {
+        let encryption = (
+            "META-INF/encryption.xml",
+            r#"<encryption><CipherReference URI="OPS/cap%20um.xhtml"/></encryption>"#,
+        );
+        let path = write_book("drm", &[CONTAINER, OPF, ("OPS/cap um.xhtml", "x"), encryption]);
+        assert!(Epub::open(&path).err().unwrap().contains("DRM"));
+        std::fs::write(&path, "isto não é um zip").unwrap();
+        assert!(Epub::open(&path).is_err());
+        std::fs::remove_file(path).unwrap();
+    }
+}
