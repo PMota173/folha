@@ -1,5 +1,6 @@
 mod epub;
 mod library;
+mod panel;
 mod reader;
 mod state;
 mod theme;
@@ -8,6 +9,7 @@ use std::{cell::{Cell, RefCell}, path::Path, rc::Rc, time::Duration};
 
 use gtk4::{self as gtk, gdk, gdk_pixbuf::Pixbuf, gio, glib, prelude::*};
 use library::Entry;
+use panel::label;
 use reader::Reader;
 use theme::Theme;
 
@@ -23,20 +25,12 @@ struct App {
     empty: gtk::Label,
     menu: gtk::Box,
     list: gtk::ListBox,
+    nothing: gtk::Label,
     search: gtk::Entry,
     problem: gtk::Label,
     /// What the screens show, to leave them alone when nothing changed.
     entries: RefCell<Vec<Entry>>,
     reader: RefCell<Option<Rc<Reader>>>,
-}
-
-fn label(text: &str, class: &str) -> gtk::Label {
-    gtk::Label::builder()
-        .label(text)
-        .css_classes([class])
-        .xalign(0.0)
-        .ellipsize(gtk::pango::EllipsizeMode::End)
-        .build()
 }
 
 fn progress(percent: Option<f64>) -> String {
@@ -117,8 +111,7 @@ impl App {
         let shelves = vertical("screen");
         let search = gtk::Entry::builder().placeholder_text("/ buscar por título, autor ou estante").build();
         let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
-        let nothing = gtk::Label::builder().label("Nenhum livro encontrado.").xalign(0.0).css_classes(["empty"]).build();
-        list.set_placeholder(Some(&nothing));
+        let nothing = gtk::Label::builder().label("Nenhum livro encontrado.").xalign(0.0).valign(gtk::Align::Start).css_classes(["empty"]).build();
         let books = scrolled(&list);
         books.set_vexpand(true);
         shelves.append(&label("biblioteca", "name"));
@@ -140,7 +133,7 @@ impl App {
             .build();
 
         let this = Rc::new(App {
-            window, stack, covers, empty, menu, list, search, problem,
+            window, stack, covers, empty, menu, list, nothing, search, problem,
             entries: RefCell::default(),
             reader: RefCell::default(),
         });
@@ -214,6 +207,10 @@ impl App {
         if modifiers.intersects(Mod::CONTROL_MASK | Mod::ALT_MASK | Mod::SUPER_MASK) {
             return false;
         }
+        let reader = self.reader.borrow().clone();
+        if let Some(handled) = reader.and_then(|r| r.key(key, modifiers.contains(Mod::SHIFT_MASK))) {
+            return handled;
+        }
         let screen = self.stack.visible_child_name();
         let in_library = screen.as_deref() == Some("library");
         if in_library && self.search.focus_child().is_some() {
@@ -232,14 +229,8 @@ impl App {
             Key::Escape if screen.as_deref() != Some("home") => return self.show_home() == (),
             _ => {}
         }
-        if let Some(reader) = &*self.reader.borrow() {
-            match key {
-                Key::space if modifiers.contains(Mod::SHIFT_MASK) => reader.turn(-1),
-                Key::j | Key::l | Key::space | Key::Down | Key::Right | Key::Page_Down => reader.turn(1),
-                Key::k | Key::h | Key::Up | Key::Left | Key::Page_Up => reader.turn(-1),
-                _ => return false,
-            }
-            return true;
+        if self.reader.borrow().is_some() {
+            return false;
         }
         let direction = match key {
             Key::h => gtk::DirectionType::Left,
@@ -288,6 +279,8 @@ impl App {
         self.empty.set_visible(recent.is_empty());
 
         self.list.remove_all();
+        // GTK removes the placeholder along with the rows.
+        self.list.set_placeholder(Some(&self.nothing));
         for entry in &*self.entries.borrow() {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
             let title = label(&entry.title, "title");

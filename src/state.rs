@@ -24,6 +24,15 @@ pub struct Position {
     pub at: u64,
 }
 
+/// A bookmark, with the words it was put on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub chapter: usize,
+    pub offset: u64,
+    pub percent: f64,
+    pub text: String,
+}
+
 pub fn load(file: &Path) -> io::Result<State> {
     match fs::read(file) {
         Ok(data) => Ok(State(serde_json::from_slice(&data).unwrap_or_else(|e| {
@@ -49,6 +58,22 @@ impl State {
         }
     }
 
+    pub fn marks(&self, key: &str) -> Vec<Mark> {
+        let marks = self.0["marks"][key].as_array();
+        marks
+            .into_iter()
+            .flatten()
+            .filter_map(|mark| {
+                Some(Mark {
+                    chapter: mark["chapter"].as_u64()? as usize,
+                    offset: mark["offset"].as_u64()?,
+                    percent: mark["percent"].as_f64()?,
+                    text: mark["text"].as_str()?.to_owned(),
+                })
+            })
+            .collect()
+    }
+
     /// Files read before, which may live outside the library.
     pub fn paths(&self) -> Vec<PathBuf> {
         let positions = self.0["positions"].as_object();
@@ -62,16 +87,37 @@ impl State {
 
 pub fn save(file: &Path, book: &Path, key: &str, chapter: usize, offset: u64, percent: f64) -> io::Result<()> {
     let State(mut state) = load(file)?;
-    if !state["positions"].is_object() {
-        state = json!({ "positions": {} });
-    }
+    ensure_object(&mut state, "positions");
     let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     state["positions"][key] =
         json!({ "chapter": chapter, "offset": offset, "percent": percent, "at": at, "path": book });
+    write(file, &state)
+}
+
+pub fn save_marks(file: &Path, key: &str, marks: &[Mark]) -> io::Result<()> {
+    let State(mut state) = load(file)?;
+    ensure_object(&mut state, "marks");
+    state["marks"][key] = marks
+        .iter()
+        .map(|mark| json!({ "chapter": mark.chapter, "offset": mark.offset, "percent": mark.percent, "text": mark.text }))
+        .collect();
+    write(file, &state)
+}
+
+fn ensure_object(state: &mut Value, field: &str) {
+    if !state.is_object() {
+        *state = json!({});
+    }
+    if !state[field].is_object() {
+        state[field] = json!({});
+    }
+}
+
+fn write(file: &Path, state: &Value) -> io::Result<()> {
     fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
     // Write aside and rename, so a crash never leaves half a file.
     let temp = file.with_extension("json.tmp");
-    fs::write(&temp, serde_json::to_vec_pretty(&state)?)?;
+    fs::write(&temp, serde_json::to_vec_pretty(state)?)?;
     fs::rename(temp, file)
 }
 
@@ -91,6 +137,14 @@ mod tests {
         assert_eq!((a.chapter, a.offset, a.percent), (3, 120, Some(40.0)));
         assert!(a.at > 0);
         assert_eq!(state.paths(), [Path::new("/a.epub"), Path::new("/b.epub")]);
+
+        let marks = [Mark { chapter: 1, offset: 9, percent: 12.5, text: "aqui".into() }];
+        save_marks(&file, "a", &marks).unwrap();
+        save(&file, Path::new("/a.epub"), "a", 3, 121, 41.0).unwrap();
+        let state = load(&file).unwrap();
+        assert_eq!(state.marks("a"), marks);
+        assert_eq!(state.position("a").offset, 121);
+        assert!(state.marks("b").is_empty());
 
         fs::write(&file, "{ metade").unwrap();
         save(&file, Path::new("/a.epub"), "a", 4, 1, 50.0).unwrap();

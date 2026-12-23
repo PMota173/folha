@@ -31,8 +31,8 @@ body {
   line-height: 1.6 !important;
 }
 
-/* Hidden until reader.js finds the right page. */
-html:not([data-folha]) body { visibility: hidden !important; }
+/* Unseen until reader.js finds the right page. With visibility, the fonts would only load afterwards. */
+html:not([data-folha]) body { opacity: 0 !important; }
 
 *, ::before, ::after {
   color: inherit !important;
@@ -42,7 +42,8 @@ html:not([data-folha]) body { visibility: hidden !important; }
   box-shadow: none !important;
 }
 
-::selection { background-color: var(--selection) !important; }
+/* WebKit dims a selection that is fully opaque. */
+::selection { background-color: color-mix(in srgb, var(--accent) 99%, transparent) !important; color: var(--bg) !important; }
 
 a[href] { color: var(--accent) !important; }
 

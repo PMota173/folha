@@ -11,7 +11,6 @@ pub struct Theme {
     pub background: String,
     foreground: String,
     accent: String,
-    selection: String,
     muted: String,
     panel: String,
 }
@@ -36,7 +35,6 @@ impl Theme {
         let foreground = color("foreground", "#a9b1d6");
         Theme {
             accent: color("accent", &foreground),
-            selection: color("selection", "#80808060"),
             muted: color("muted", &foreground),
             panel: color("lighter_background", &background),
             background,
@@ -46,11 +44,11 @@ impl Theme {
 
     /// The colors as CSS variables, for both stylesheets.
     fn variables(&self) -> String {
-        let Theme { background, foreground, accent, selection, muted, panel } = self;
+        let Theme { background, foreground, accent, muted, panel } = self;
         format!(
             ":root {{
                 --bg: {background}; --fg: {foreground}; --accent: {accent};
-                --selection: {selection}; --muted: {muted}; --panel: {panel};
+                --muted: {muted}; --panel: {panel};
             }}\n"
         )
     }

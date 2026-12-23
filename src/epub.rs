@@ -9,12 +9,24 @@ type Result<T> = std::result::Result<T, String>;
 /// No real book has a single file this big; a zip bomb does.
 const MAX_ENTRY: u64 = 256 * 1024 * 1024;
 
+/// A line of the table of contents.
+pub struct Heading {
+    pub title: String,
+    pub depth: usize,
+    pub chapter: usize,
+    /// Element inside the chapter; empty for its start.
+    pub id: String,
+}
+
 pub struct Epub {
     zip: ZipArchive<File>,
     mimes: HashMap<String, String>,
     pub title: String,
     pub author: String,
     cover: Option<String>,
+    /// EPUB 3 table of contents, and the EPUB 2 one.
+    nav: Option<String>,
+    ncx: Option<String>,
     /// Identifies the book even if the file is renamed or moved to another shelf.
     pub key: String,
     /// Paths inside the zip, in reading order.
@@ -57,6 +69,8 @@ impl Epub {
             title: String::new(),
             author: String::new(),
             cover: None,
+            nav: None,
+            ncx: None,
             key: String::new(),
             spine: vec![],
             sizes: vec![],
@@ -95,10 +109,16 @@ impl Epub {
         for item in opf.descendants().filter(|n| n.tag_name().name() == "item") {
             let Some(href) = item.attribute("href") else { continue };
             let full = resolve(opf_path, href);
-            let marked = item
-                .attribute("properties")
-                .is_some_and(|p| p.split_whitespace().any(|p| p == "cover-image"));
-            if marked || (book.cover.is_none() && cover_id.is_some() && item.attribute("id") == cover_id) {
+            let has = |property: &str| {
+                item.attribute("properties").is_some_and(|p| p.split_whitespace().any(|p| p == property))
+            };
+            if has("nav") {
+                book.nav = Some(full.clone());
+            }
+            if item.attribute("media-type") == Some("application/x-dtbncx+xml") {
+                book.ncx = Some(full.clone());
+            }
+            if has("cover-image") || (book.cover.is_none() && cover_id.is_some() && item.attribute("id") == cover_id) {
                 book.cover = Some(full.clone());
             }
             if let Some(mime) = item.attribute("media-type") {
@@ -172,12 +192,61 @@ impl Epub {
         Ok((data, mime))
     }
 
+    pub fn contents(&mut self) -> Vec<Heading> {
+        for path in [self.nav.clone(), self.ncx.clone()].into_iter().flatten() {
+            let headings = self.text(&path).map(|xml| headings(&path, &xml, &self.spine)).unwrap_or_default();
+            if !headings.is_empty() {
+                return headings;
+            }
+        }
+        vec![]
+    }
+
     /// How much of the book is read, from 0 to 1.
     pub fn progress(&self, chapter: usize, fraction: f64) -> f64 {
         let total: u64 = self.sizes.iter().sum();
         let before: u64 = self.sizes[..chapter].iter().sum();
         (before as f64 + self.sizes[chapter] as f64 * fraction) / total.max(1) as f64
     }
+}
+
+/// Reads either kind of table of contents, skipping what points outside the reading order.
+fn headings(path: &str, xml: &str, spine: &[String]) -> Vec<Heading> {
+    let Ok(doc) = parse(xml) else { return vec![] };
+    let named = |name: &'static str| move |n: &roxmltree::Node| n.tag_name().name() == name;
+    let words = |node: roxmltree::Node| {
+        let text: String = node.descendants().filter(|n| n.is_text()).filter_map(|n| n.text()).collect();
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let heading = |title: String, href: &str, depth: usize| {
+        let file = resolve(path, href);
+        let chapter = spine.iter().position(|p| *p == file)?;
+        let id = unescape(href.split_once('#').map_or("", |(_, id)| id));
+        Some(Heading { title, depth, chapter, id }).filter(|h| !h.title.is_empty())
+    };
+    let nav = doc
+        .descendants()
+        .filter(named("nav"))
+        .find(|n| n.attributes().any(|a| a.name() == "type" && a.value().split_whitespace().any(|t| t == "toc")))
+        .or_else(|| doc.descendants().find(named("nav")));
+    if let Some(nav) = nav {
+        return nav
+            .descendants()
+            .filter(named("a"))
+            .filter_map(|a| {
+                let depth = a.ancestors().take_while(|n| *n != nav).filter(named("ol")).count();
+                heading(words(a), a.attribute("href")?, depth.saturating_sub(1))
+            })
+            .collect();
+    }
+    doc.descendants()
+        .filter(named("navPoint"))
+        .filter_map(|point| {
+            let label = point.children().find(named("navLabel"))?;
+            let href = point.children().find(named("content"))?.attribute("src")?;
+            heading(words(label), href, point.ancestors().skip(1).filter(named("navPoint")).count())
+        })
+        .collect()
 }
 
 fn well_formed(xhtml: &str) -> bool {
@@ -239,6 +308,28 @@ pub mod tests {
         assert_eq!(book.resource("dois.xhtml").unwrap().1, "text/html");
         assert!(book.resource("nada").is_err());
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn reads_both_kinds_of_contents() {
+        let spine = ["OPS/um.xhtml".to_owned(), "OPS/dois 2.xhtml".to_owned()];
+        let seen = |xml: &str| -> Vec<_> {
+            let list = headings("OPS/nav/toc.x", xml, &spine);
+            list.into_iter().map(|h| (h.title, h.depth, h.chapter, h.id)).collect()
+        };
+        let expected = [
+            ("Um".to_owned(), 0, 0, String::new()),
+            ("Parte B".to_owned(), 1, 1, "é".to_owned()),
+        ];
+        let nav = r#"<html xmlns:epub="e"><nav epub:type="landmarks"><ol><li><a href="../um.xhtml">Não</a></li></ol></nav>
+            <nav epub:type="toc"><ol><li><a href="../um.xhtml">Um</a><ol><li><a href="../dois%202.xhtml#%C3%A9">Parte
+            <i>B</i></a></li><li><a href="fora.xhtml">Fora</a></li></ol></li></ol></nav></html>"#;
+        assert_eq!(seen(nav), expected);
+        let ncx = r#"<ncx><navMap><navPoint><navLabel><text>Um</text></navLabel><content src="../um.xhtml"/>
+            <navPoint><navLabel><text>Parte B</text></navLabel><content src="../dois%202.xhtml#%C3%A9"/></navPoint>
+            </navPoint></navMap></ncx>"#;
+        assert_eq!(seen(ncx), expected);
+        assert!(seen("<nav>").is_empty());
     }
 
     #[test]

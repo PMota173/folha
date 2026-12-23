@@ -7,11 +7,18 @@
   let page = 0, pages = 1, offset = 0;
 
   const left = () => document.body.getBoundingClientRect().left;
-  const column = (x, origin) => Math.max(0, Math.floor((x - origin) / innerWidth));
+  // innerWidth is rounded, and with scaled text the error would add up page after page.
+  const width = () => document.body.getBoundingClientRect().width;
+  const column = (x, origin) => Math.max(0, Math.floor((x - origin) / width()));
+
+  // Never shown, and scripts are already gone from the page but not from a parsed chapter.
+  const visible = (node) =>
+    /^(script|style|noscript)$/i.test(node.localName ?? "") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
 
   // Text nodes and images, each with the offset where it starts.
-  function* units() {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  function* units(root = document.body) {
+    const walker = root.ownerDocument.createTreeWalker(
+      root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, visible);
     let start = 0;
     while (walker.nextNode()) {
       const node = walker.currentNode;
@@ -30,7 +37,14 @@
     return range.getClientRects();
   }
 
+  // Finding a page's start walks the whole chapter, and turning asks for the same ones again.
+  const starts = new Map();
   function offsetOf(target) {
+    if (!starts.has(target)) starts.set(target, findOffset(target));
+    return starts.get(target);
+  }
+
+  function findOffset(target) {
     const origin = left();
     let end = 0;
     for (const unit of units()) {
@@ -61,14 +75,75 @@
   }
 
   function measure() {
-    range.selectNodeContents(document.body);
-    pages = column(range.getBoundingClientRect().right - 1, left()) + 1;
+    starts.clear();
+    // WebKit reuses page breaks from the previous layout, and they come out wrong. Start from nothing.
+    document.body.style.setProperty("display", "none", "important");
+    document.body.getBoundingClientRect();
+    document.body.style.removeProperty("display");
+    // Only what can be seen counts: an empty box at the end would add a blank page.
+    const origin = left();
+    let last = 0;
+    for (const unit of units()) for (const box of rects(unit)) last = Math.max(last, column(box.left, origin));
+    pages = last + 1;
   }
 
   function show(target) {
     page = Math.min(Math.max(target, 0), pages - 1);
-    document.body.style.setProperty("transform", `translateX(${-page * innerWidth}px)`, "important");
-    send({ page, pages, offset });
+    document.body.style.setProperty("transform", `translateX(${-page * width()}px)`, "important");
+    const start = offsetOf(page);
+    // Past the end on the last page, so that it holds even an empty chapter's only offset.
+    const end = page + 1 < pages ? offsetOf(page + 1) : Number.MAX_SAFE_INTEGER;
+    send({ page, pages, offset, start, end, text: excerpt(start) });
+  }
+
+  // An image counts as one character, so positions in here are offsets.
+  function textOf(root) {
+    let text = "";
+    for (const unit of units(root)) text += unit.text ? unit.node.data : "\uFFFC";
+    return text;
+  }
+
+  const tidy = (text) => text.replace(/[\s\uFFFC]+/g, " ");
+
+  function excerpt(from) {
+    let text = "";
+    for (const unit of units()) {
+      if (!unit.text || unit.start + unit.length <= from) continue;
+      text += unit.node.data.slice(Math.max(0, from - unit.start));
+      if (tidy(text).length > 120) break;
+    }
+    return tidy(text).trim().slice(0, 120);
+  }
+
+  // Selects what a search found, so it stands out.
+  function select(from, length) {
+    const selection = getSelection();
+    selection.removeAllRanges();
+    if (!length) return;
+    const found = new Range();
+    for (const unit of units()) {
+      const end = unit.start + unit.length;
+      if (!unit.text || end <= from) continue;
+      if (unit.start <= from) found.setStart(unit.node, from - unit.start);
+      if (end >= from + length) {
+        found.setEnd(unit.node, Math.max(0, from + length - unit.start));
+        selection.addRange(found);
+        return;
+      }
+    }
+  }
+
+  // Goes where a query like "?at=120&len=5" or "?id=intro" says.
+  function go(target) {
+    const query = new URLSearchParams(target);
+    const at = query.get("at");
+    select(Number(at), Number(query.get("len")));
+    if (at === "end") open(pages - 1);
+    else if (query.has("id")) openId(query.get("id"));
+    else {
+      offset = Number(at) || 0;
+      show(pageOf(offset));
+    }
   }
 
   function open(target) {
@@ -82,10 +157,41 @@
   }
 
   globalThis.folha = {
+    go,
+    // How many of these elements, in order, start on this page or before it.
+    reached(ids) {
+      const origin = left();
+      const after = ids.findIndex((id) => {
+        const element = id && document.getElementById(id);
+        return element && column(element.getBoundingClientRect().left, origin) > page;
+      });
+      return after < 0 ? ids.length : after;
+    },
+    // Chapters are parsed like the page is, so that offsets match.
+    search(chapters, words, limit) {
+      const pattern = words.trim().split(/\s+/).map((word) => word.replace(/[^\p{L}\p{N}]/gu, "\\$&"));
+      const wanted = new RegExp(pattern.join("\\s+"), "gi");
+      const hits = [];
+      for (const [chapter, mime, source] of chapters) {
+        const body = new DOMParser().parseFromString(source, mime).body;
+        if (!body) continue;
+        const text = textOf(body);
+        for (const { index, 0: hit } of text.matchAll(wanted)) {
+          if (hits.length === limit) return JSON.stringify(hits);
+          const end = index + hit.length;
+          hits.push([chapter, index / text.length, index, hit.length, tidy(text.slice(Math.max(0, index - 40), index)).trimStart(),
+            tidy(hit), tidy(text.slice(end, end + 80)).trimEnd()]);
+        }
+      }
+      return JSON.stringify(hits);
+    },
     turn(step) {
       const next = page + step;
       if (next < 0 || next >= pages) send({ turn: step });
-      else open(next);
+      else {
+        select();
+        open(next);
+      }
     },
   };
 
@@ -95,15 +201,16 @@
     if (href == null) return;
     event.preventDefault();
     const url = new URL(href, document.baseURI);
-    if (url.protocol === location.protocol && url.pathname === location.pathname)
-      openId(decodeURIComponent(url.hash.slice(1)));
-    else send({ link: url.href });
+    send({ link: url.href });
   }, true);
 
-  addEventListener("resize", () => {
+  function relayout() {
+    if (!("folha" in document.documentElement.dataset)) return;
     measure();
     show(pageOf(offset));
-  });
+  }
+  addEventListener("resize", relayout);
+  document.fonts.addEventListener("loadingdone", relayout);
 
   // The browser scrolls to a link focused with Tab, on top of our own offset.
   addEventListener("scroll", () => scrollTo(0, 0));
@@ -113,16 +220,14 @@
     if (document.readyState === "complete") done();
     else addEventListener("load", done, { once: true });
   });
-  loaded.then(() => document.fonts.ready).then(() => {
+  loaded.then(() => {
+    // The layout is what asks for the fonts.
     measure();
-    const query = new URLSearchParams(location.search);
-    const at = query.get("at");
-    if (at === "end") open(pages - 1);
-    else if (query.has("id")) openId(query.get("id"));
-    else {
-      offset = Number(at) || 0;
-      show(pageOf(offset));
-    }
+    return document.fonts.ready;
+  }).then(() => {
+    // Revealing it lays the page out again, so it comes before measuring. Nothing is painted in between.
     document.documentElement.dataset.folha = "";
+    measure();
+    go(location.search);
   });
 })();

@@ -1,6 +1,7 @@
 window { background: var(--bg); color: var(--fg); font-family: monospace; }
 
 .screen { padding: 32px 40px 0; }
+.panel { background: var(--bg); }
 .name { color: var(--accent); font-weight: bold; margin-bottom: 24px; }
 .status { padding: 6px 16px; opacity: .7; }
 .screen > .status { padding: 16px 0; }
@@ -29,4 +30,4 @@ entry {
   border: none; border-bottom: 1px solid var(--muted); border-radius: 0;
 }
 entry:focus-within { border-bottom-color: var(--accent); }
-entry selection { background: var(--selection); }
+entry selection { background: var(--accent); color: var(--bg); }
