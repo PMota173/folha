@@ -3,6 +3,7 @@ use std::{cell::{Cell, RefCell}, collections::HashSet, path::{Path, PathBuf}, rc
 use gtk4::{self as gtk, gdk, gdk_pixbuf::Pixbuf, gio, glib, prelude::*};
 
 use crate::{
+    article,
     dither::dither,
     epub,
     library::{self, Entry},
@@ -43,6 +44,12 @@ pub struct App {
     note: gtk::Entry,
     /// Book, chapter and offset of the highlight whose note is being written.
     noting: RefCell<Option<(String, usize, u64)>>,
+    prompt_hint: gtk::Label,
+    /// Whether the prompt is asking for an article's address.
+    linking: Cell<bool>,
+    downloading: Cell<bool>,
+    /// The article just saved, to open with an empty address.
+    saved: RefCell<Option<PathBuf>>,
 }
 
 /// A highlight and the book it is from.
@@ -121,7 +128,7 @@ impl App {
             .css_classes(["empty"])
             .build();
         let menu = vertical("menu");
-        let hint = label("hjkl ou setas · enter abre · / busca · q sai", "status");
+        let hint = label("hjkl ou setas · enter abre · / busca · n artigo · q sai", "status");
         hint.set_valign(gtk::Align::End);
         hint.set_vexpand(true);
         let (top, _, count) = header("folha");
@@ -140,7 +147,7 @@ impl App {
         shelves.append(&header("Biblioteca").0);
         shelves.append(&search);
         shelves.append(&books);
-        shelves.append(&label("enter abre · / busca · esc volta · q sai", "status"));
+        shelves.append(&label("enter abre · / busca · n artigo · esc volta · q sai", "status"));
 
         let problem = gtk::Label::builder().wrap(true).css_classes(["empty"]).focusable(true).build();
         let stack = gtk::Stack::new();
@@ -161,7 +168,8 @@ impl App {
         prompt.set_valign(gtk::Align::End);
         prompt.set_visible(false);
         prompt.append(&note);
-        prompt.append(&label("enter salva · esc deixa como estava", "status"));
+        let prompt_hint = label("", "status");
+        prompt.append(&prompt_hint);
         let layers = gtk::Overlay::builder().child(&stack).build();
         for layer in [&highlights.widget, &sheet.widget, &prompt] {
             layers.add_overlay(layer);
@@ -175,11 +183,16 @@ impl App {
             kept: RefCell::default(),
             dropping: Cell::new(None),
             noting: RefCell::default(),
+            prompt_hint,
+            linking: Cell::new(false),
+            downloading: Cell::new(false),
+            saved: RefCell::default(),
             entries: RefCell::default(),
             reader: RefCell::default(),
         });
-        let items: [(&str, Option<&gtk::Label>, fn(&Rc<App>)); 4] = [
+        let items: [(&str, Option<&gtk::Label>, fn(&Rc<App>)); 5] = [
             ("Biblioteca", None, App::show_library),
+            ("Guardar artigo", None, |app| app.ask_link()),
             ("Destaques", Some(&this.highlight_count), |app| app.show_highlights(0)),
             ("Ajustes", None, |app| app.show_settings(0)),
             ("Sair", None, |app| app.window.close()),
@@ -244,15 +257,32 @@ impl App {
         });
         let weak = Rc::downgrade(self);
         self.note.connect_activate(move |note| {
-            weak.upgrade().inspect(|app| app.save_note(&note.text()));
+            let Some(app) = weak.upgrade() else { return };
+            if app.linking.get() {
+                app.save_article(&note.text());
+            } else {
+                app.save_note(&note.text());
+            }
         });
 
         // Books dropped in the folder show up when the window gets the focus back.
         let weak = Rc::downgrade(self);
         self.window.connect_is_active_notify(move |window| {
-            if window.is_active() {
-                weak.upgrade().filter(|app| app.reader.borrow().is_none()).inspect(|app| app.refresh());
+            let Some(app) = weak.upgrade() else { return };
+            match &*app.reader.borrow() {
+                Some(reader) => reader.run_clock(),
+                None if window.is_active() => app.refresh(),
+                None => {}
             }
+        });
+        let weak = Rc::downgrade(self);
+        self.stack.connect_can_focus_notify(move |_| {
+            weak.upgrade().inspect(|app| app.reader.borrow().iter().for_each(|reader| reader.run_clock()));
+        });
+        let weak = Rc::downgrade(self);
+        self.window.connect_close_request(move |_| {
+            weak.upgrade().inspect(|app| app.reader.borrow().iter().for_each(|reader| reader.close_visit()));
+            glib::Propagation::Proceed
         });
 
         let keys = gtk::EventControllerKey::new();
@@ -309,6 +339,7 @@ impl App {
             Key::j => gtk::DirectionType::Down,
             Key::k => gtk::DirectionType::Up,
             Key::l => gtk::DirectionType::Right,
+            Key::n => return self.ask_link() == (),
             Key::slash => {
                 if !in_library {
                     self.show_library();
@@ -416,6 +447,7 @@ impl App {
 
     fn close_book(&self) {
         if let Some(reader) = self.reader.take() {
+            reader.close_visit();
             self.stack.remove(&reader.widget);
         }
     }
@@ -510,6 +542,7 @@ impl App {
         if self.prompt.is_visible() {
             self.prompt.set_visible(false);
             self.noting.take();
+            self.linking.set(false);
             self.highlights.widget.set_can_focus(true);
             if self.highlights.is_open() {
                 return self.highlights.focus();
@@ -649,12 +682,81 @@ impl App {
 
     fn ask_note(&self, key: &str, chapter: usize, offset: u64, note: &str) {
         self.noting.replace(Some((key.to_owned(), chapter, offset)));
-        self.note.set_text(note);
+        self.ask("nota", note, "enter salva · esc deixa como estava");
+    }
+
+    fn ask(&self, what: &str, text: &str, hint: &str) {
+        self.note.set_placeholder_text(Some(what));
+        self.note.set_text(text);
+        self.prompt_hint.set_text(hint);
         self.stack.set_can_focus(false);
         self.highlights.widget.set_can_focus(false);
         self.prompt.set_visible(true);
         self.note.grab_focus();
         self.note.set_position(-1);
+    }
+
+    /// Asks for an article's address, offering the one just copied.
+    fn ask_link(self: &Rc<Self>) {
+        self.linking.set(true);
+        self.saved.take();
+        let hint = if self.downloading.get() { "ainda baixando o anterior…" } else { "enter guarda o artigo · esc volta" };
+        self.ask("endereço do artigo", "", hint);
+        let app = self.clone();
+        self.window.clipboard().read_text_async(gio::Cancellable::NONE, move |text| {
+            let copied = text.ok().flatten().filter(|text| text.contains("://"));
+            if let Some(url) = copied.and_then(|text| article::address(&text)).filter(|_| app.linking.get()) {
+                if app.note.text().is_empty() {
+                    app.note.set_text(&url);
+                    app.note.set_position(-1);
+                }
+            }
+        });
+    }
+
+    fn save_article(self: &Rc<Self>, text: &str) {
+        if self.downloading.get() {
+            return;
+        }
+        if let Some(path) = self.saved.take().filter(|_| text.trim().is_empty()) {
+            self.close_layer();
+            return self.read(&path);
+        }
+        let Some(url) = article::address(text) else {
+            return self.prompt_hint.set_text("isso não parece um endereço · esc volta");
+        };
+        self.downloading.set(true);
+        self.prompt_hint.set_text("baixando…");
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let saved = article::save(&url).await;
+            app.downloading.set(false);
+            if app.reader.borrow().is_none() {
+                app.refresh();
+            }
+            let hint = match &saved {
+                Ok((path, missing)) => {
+                    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                    let images = match missing {
+                        0 => String::new(),
+                        1 => " · 1 imagem não baixou".into(),
+                        n => format!(" · {n} imagens não baixaram"),
+                    };
+                    format!("enter abre · guardado em {}: {name}{images}", article::SHELF)
+                }
+                Err(e) => format!("{e} · esc volta"),
+            };
+            if !app.linking.get() {
+                // Closed while downloading. The article shows up in the library by itself.
+                return if saved.is_err() { eprintln!("folha: {url}: {hint}") };
+            }
+            app.prompt_hint.set_text(&hint);
+            if let Ok((path, _)) = saved {
+                app.note.set_text("");
+                app.saved.replace(Some(path));
+            }
+            app.note.grab_focus();
+        });
     }
 
     fn save_note(self: &Rc<Self>, note: &str) {

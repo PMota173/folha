@@ -5,7 +5,7 @@ use serde_json::Value;
 use webkit6::{NetworkSession, PolicyDecisionType, UserContentInjectedFrames, UserScript,
     UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebContext, WebView, prelude::*};
 
-use crate::{epub::{Epub, Heading}, panel::{Panel, Row, filled, label}, settings::Settings, state::{self, Highlight, Mark}, theme::Theme};
+use crate::{epub::{Epub, Heading}, log::{self, Clock}, panel::{Panel, Row, filled, label}, settings::Settings, state::{self, Highlight, Mark}, theme::Theme};
 
 /// More than this and the search words are too common to help.
 const MAX_HITS: usize = 300;
@@ -52,6 +52,9 @@ pub struct Reader {
     trail: RefCell<Vec<(usize, u64)>>,
     /// Whether the keys are choosing text to highlight.
     choosing: Cell<bool>,
+    /// The page being read, as it goes to the log, and for how long.
+    visit: RefCell<Option<Value>>,
+    clock: RefCell<Clock>,
     /// Asks for a note on the highlight at this chapter and offset.
     ask_note: Box<dyn Fn(usize, u64)>,
 }
@@ -105,6 +108,8 @@ impl Reader {
             marks: RefCell::new(marks),
             trail: RefCell::default(),
             choosing: Cell::new(false),
+            visit: RefCell::default(),
+            clock: RefCell::default(),
             ask_note: Box::new(ask_note),
         });
         // Until the page arrives, the view still shows the previous book.
@@ -112,6 +117,10 @@ impl Reader {
         OPEN.set(Rc::downgrade(&reader));
         dress(&view, theme, settings);
 
+        let weak = Rc::downgrade(&reader);
+        reader.layout.connect_can_focus_notify(move |_| {
+            weak.upgrade().inspect(|reader| reader.run_clock());
+        });
         let weak = Rc::downgrade(&reader);
         reader.panel.connect_chosen(move |row| {
             let Some(reader) = weak.upgrade() else { return };
@@ -473,10 +482,44 @@ impl Reader {
                 status: String::new(),
                 section: String::new(),
             };
+            self.log_page(&here, &message["amount"]);
             self.arrived(page, pages.max(1), here);
             if fresh {
                 self.paint();
             }
+        }
+    }
+
+    /// Runs the clock only with the page in front of the reader: window in use and no panel over it.
+    pub fn run_clock(&self) {
+        let window = self.widget.root().and_downcast::<gtk::Window>();
+        let clear = self.layout.can_focus() && self.widget.parent().is_some_and(|stack| stack.can_focus());
+        self.clock.borrow_mut().run(clear && window.is_some_and(|window| window.is_active()));
+    }
+
+    fn log_page(&self, here: &Page, amount: &Value) {
+        let place = serde_json::json!([self.chapter.get(), here.offset]);
+        let same = self.visit.borrow().as_ref().is_some_and(|visit| visit["place"] == place);
+        if !same {
+            self.close_visit();
+        }
+        // The same place laid out again is still one visit, with another amount of text.
+        let book = self.book.borrow();
+        self.visit.replace(Some(serde_json::json!({
+            "book": book.key, "title": book.title, "place": place, "from": here.start, "to": amount["to"],
+            "words": amount["words"], "code": amount["code"], "figures": amount["figures"],
+        })));
+        self.run_clock();
+    }
+
+    /// Writes down the time spent on the page. Less than a second is only passing by.
+    pub fn close_visit(&self) {
+        let seconds = self.clock.borrow_mut().take().as_secs_f64();
+        let Some(mut visit) = self.visit.take().filter(|_| seconds >= 1.0) else { return };
+        visit["at"] = state::now().into();
+        visit["seconds"] = ((seconds * 10.0).round() / 10.0).into();
+        if let Err(e) = log::append(&state::file().with_file_name("reading.jsonl"), &visit) {
+            eprintln!("folha: não consegui registrar o tempo de leitura: {e}");
         }
     }
 
@@ -545,6 +588,11 @@ thread_local! {
     static OPEN: RefCell<Weak<Reader>> = RefCell::default();
     /// One for the whole app: WebKit leaves the pages of a second one with no size, and so blank.
     static VIEW: WebView = web_view();
+}
+
+/// Makes the books' web view, so that no other becomes the first one.
+pub fn prepare() {
+    VIEW.with(|_| ());
 }
 
 fn open_reader() -> Option<Rc<Reader>> {

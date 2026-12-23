@@ -93,8 +93,29 @@
     const start = offsetOf(page);
     // Past the end on the last page, so that it holds even an empty chapter's only offset.
     const end = page + 1 < pages ? offsetOf(page + 1) : Number.MAX_SAFE_INTEGER;
-    send({ page, pages, offset, start, end, text: excerpt(start), fresh });
+    send({ page, pages, offset, start, end, text: excerpt(start), fresh, amount: amount(start, end) });
     fresh = false;
+  }
+
+  // What there is to read between two offsets: words of text and of code, and figures.
+  function amount(from, end) {
+    let text = "", code = "", figures = 0, to = from, last;
+    for (const unit of units()) {
+      if (unit.start + unit.length <= from) continue;
+      if (unit.start >= end) break;
+      to = Math.min(unit.start + unit.length, end);
+      if (!unit.text) {
+        figures++;
+        continue;
+      }
+      const block = unit.node.parentElement.closest("p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd, pre, div, body");
+      const part = (block === last ? "" : " ") + unit.node.data.slice(Math.max(0, from - unit.start), end - unit.start);
+      last = block;
+      if (block.closest("pre")) code += part;
+      else text += part;
+    }
+    const words = (text) => text.match(/\S*[\p{L}\p{N}]\S*/gu)?.length ?? 0;
+    return { to, words: words(text), code: words(code), figures };
   }
 
   // An image counts as one character, so positions in here are offsets.

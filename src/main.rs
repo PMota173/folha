@@ -1,7 +1,9 @@
 mod app;
+mod article;
 mod dither;
 mod epub;
 mod library;
+mod log;
 mod markdown;
 mod panel;
 mod reader;

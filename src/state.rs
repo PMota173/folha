@@ -3,6 +3,10 @@ use std::{fs, io, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 use gtk4::glib;
 use serde_json::{Value, json};
 
+pub fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 pub fn file() -> PathBuf {
     std::env::var_os("XDG_STATE_HOME")
         .map_or_else(|| glib::home_dir().join(".local/state"), PathBuf::from)
@@ -124,7 +128,7 @@ impl State {
 pub fn save(file: &Path, book: &Path, key: &str, chapter: usize, offset: u64, percent: f64) -> io::Result<()> {
     let State(mut state) = load(file)?;
     ensure_object(&mut state, "positions");
-    let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let at = now();
     state["positions"][key] =
         json!({ "chapter": chapter, "offset": offset, "percent": percent, "at": at, "path": book });
     write(file, &state)
