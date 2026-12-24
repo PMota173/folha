@@ -1,6 +1,6 @@
 # Guide for working on folha
 
-An EPUB reader in Rust, GTK 4 and WebKitGTK 6. The bar is the level of Omarchy's own apps: fast, beautiful and with nothing to spare. `README.md` says what the app does; this is how to work on it. Talk to Pedro in Portuguese; everything in the repository is in English, except the app's translations.
+An EPUB reader in Rust, GTK 4 and WebKitGTK 6. It should be fast, beautiful and have nothing to spare. `README.md` says what the app does; this is how to work on it. Everything in the repository is in English, except the app's translations.
 
 ## Where things are
 
@@ -18,7 +18,7 @@ An EPUB reader in Rust, GTK 4 and WebKitGTK 6. The bar is the level of Omarchy's
 
 ## Lines of work
 
-Several people or agents can work together: each in their own worktree, with small commits. Only Pedro decides what goes into `master`.
+Several people or agents can work together: each in their own branch or worktree, with small commits. The maintainer decides what goes into `master`.
 
 - **Interface and usability:** `*.css`, `panel.rs`, `home.rs`, `shelf.rs`, `card.rs`, `quotes.rs`, `time.rs`, `poster.rs` and the keys in `reader.rs`.
 - **Security:** whatever comes from outside is hostile. Start with `epub.rs` (zip and XML), the `folha://` scheme and `reader.js` (a book must not run scripts or reach the network), `article.rs` (links and `curl`), `assistant.rs` (what goes on the command line) and `notes.rs` (paths inside the notes folder).
@@ -29,7 +29,7 @@ Several people or agents can work together: each in their own worktree, with sma
 ## Design rules
 
 - One ink on one paper, the theme's two colors. Instead of gray, dots (`Pen`), or opacity on secondary text.
-- In the interface, `"Courier Prime", monospace`. On Pedro's computer fontconfig replaces it with JetBrains Mono, and that was his choice: don't remove the `monospace`. In the book, the chosen font.
+- In the interface, `"Courier Prime", monospace`. Keep the `monospace`: it lets a person's fontconfig rules choose another font. In the book, the chosen font.
 - Focus is an inverted block. The chosen option appears `[like this]`.
 - What can't be undone asks first, with `confirm.rs`: it shows what would be lost, the button names the action and the focus starts on the safe one. What the same key undoes, like a bookmark, doesn't ask.
 - Footers show only keys that work there. `hint` makes each key a link, and `panel::foot` makes the links press it (`App::press`), so a footer is also the buttons of its screen. Every reading key appears in `?`.

@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.2.0
+
+The first public version.
+
+- Read EPUB books on a page with two colors, with search, contents, bookmarks and footnotes that open in place.
+- Keep your books on a shelf. Drop an EPUB on the window to add it, or save a web article as a book.
+- Highlight passages, write notes and chapter summaries, and send them to a folder of Markdown files.
+- See how long you read, at what hours and at what pace, with a review of each month and year.
+- Look up English words in a dictionary for Portuguese, Spanish, French, German or Italian, downloaded only if you want it.
+- Ask Claude, Codex or OpenCode to explain or translate a passage, if you have one of them installed.
+- Pick one of 13 themes, make your own, or follow the system. On Omarchy, folha follows its theme.
+- Use the keyboard, with arrows or vim keys, or the mouse. Each screen shows what you can do in it.
+- The app is in English, Portuguese and Spanish.
+
+It needs GTK 4.18 or newer, so it can't be built on Ubuntu 24.04, Linux Mint 22 or Debian 12.
