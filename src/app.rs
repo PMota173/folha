@@ -308,7 +308,7 @@ impl App {
             let entries = app.entries.borrow();
             let shelf = |row: &gtk::ListBoxRow| entries.get(row.index() as usize).map(|e| e.shelf.clone());
             let name = shelf(row).filter(|_| before.is_none_or(|before| shelf(before) != shelf(row)));
-            let header = name.map(|name| if name.is_empty() { label(&library::tilde(&library::folder()), "section") } else { label(shelf_name(&name), "section") });
+            let header = name.map(|name| if name.is_empty() { label(&library::tilde(&library::folder()), "shelf") } else { label(shelf_name(&name), "shelf") });
             row.set_header(header.as_ref());
         });
         let weak = Rc::downgrade(self);

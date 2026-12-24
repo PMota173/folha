@@ -32,6 +32,8 @@ row:focus { background: var(--fg); color: var(--bg); }
 row.led { border-bottom: none; padding: 8px 12px; }
 
 .section { font-weight: bold; padding: 18px 12px 6px; }
+/* The board the books under it stand on. */
+.shelf { font-weight: bold; font-size: 1.35em; padding: 6px 0 5px; margin: 24px 12px 6px; border-bottom: 2px solid var(--fg); }
 
 /* A passage is read, not scanned: room around it, and the note in its margin. */
 row.passage { padding: 14px 16px 14px 4px; border-bottom: none; }
