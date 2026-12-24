@@ -58,7 +58,7 @@ Type to filter by title, author or folder. Each book shows its length and how fa
 <td valign="top">
 <img src="docs/highlights.png" alt="Highlights with notes in the margin">
 <h3>Highlights and notes</h3>
-All your highlights in one place, with your notes beside them. Copy them as Markdown or send them to Obsidian.
+All your highlights in one place, with your notes beside them. Copy them as Markdown or save them in a notes folder, such as an Obsidian vault.
 </td>
 </tr>
 <tr>
@@ -93,7 +93,7 @@ Other things it does:
 - Shows two pages side by side in a wide window
 - Saves web articles as books
 - Looks words up in an offline English to Portuguese dictionary
-- Asks for a short summary when you finish a chapter, which you can skip
+- Keeps a summary of each chapter, free or answering questions you write yourself, and can ask for one when you finish
 - Speaks English, Portuguese and Spanish
 
 ## Install
@@ -111,6 +111,8 @@ This installs folha under `~/.local`, for your user only, and adds it to the app
 
 Drag `.epub` files into the window, or put them in `~/Books`. Subfolders become sections in the library. You can choose another folder in the settings (`a`).
 
+Highlights and summaries can also go to a folder of Markdown notes, one for each book. Choose it in the same place. folha only adds to a note, so you can write in them too.
+
 <details>
 <summary>Optional dependencies</summary>
 
@@ -118,7 +120,6 @@ Drag `.epub` files into the window, or put them in `~/Books`. Subfolders become 
 | --- | --- |
 | Saving web articles (<kbd>n</kbd>) | `curl` |
 | Explaining and translating passages | the `claude` command from [Claude Code](https://claude.com/claude-code), signed in |
-| Sending highlights and summaries to your notes | an [Obsidian](https://obsidian.md) vault; folha uses the one you opened last |
 
 </details>
 

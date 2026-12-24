@@ -12,6 +12,7 @@ use crate::{
     home::{Act, Facts, Home, Quote},
     library::{self, Entry},
     log, markdown,
+    notes::{self, Source},
     panel::{self, Panel, Row, header, hint, label, leader, named_hint},
     pen::{Canvas, Pattern},
     poster::{self, Poster},
@@ -25,7 +26,6 @@ use crate::{
     theme::{self, Theme},
     themes::Picker,
     time::Time,
-    vault::{self, Source},
 };
 
 /// The one window: home, library and reader take turns in it.
@@ -99,7 +99,7 @@ struct Kept {
     highlight: Highlight,
 }
 
-const HIGHLIGHT_KEYS: &str = "enter opens · n note · x deletes · o sends to obsidian · y copies · esc back";
+const HIGHLIGHT_KEYS: &str = "enter opens · n note · x deletes · o sends to notes · y copies · esc back";
 
 fn progress(percent: Option<f64>) -> String {
     match percent {
@@ -140,8 +140,8 @@ fn quote_of_the_day(entries: &[Entry], state: &State) -> Option<Quote> {
         let quote = |text: &str| Quote { text: text.split_whitespace().collect::<Vec<_>>().join(" "), title: entry.title.clone() };
         let highlights = state.highlights(&entry.key).into_iter().filter(|h| h.at + REST < now && !h.text.contains('\n'));
         quotes.extend(highlights.map(|h| quote(&h.text)));
-        let summaries = state.summaries(&entry.key).into_iter().filter(|s| s.at + REST < now && !s.idea.is_empty());
-        quotes.extend(summaries.map(|s| quote(&s.idea)));
+        let summaries = state.summaries(&entry.key).into_iter().filter(|s| s.at + REST < now);
+        quotes.extend(summaries.filter_map(|s| s.answers.first().map(|(_, answer)| quote(answer))));
     }
     // A step this big visits them all in an order that looks random, one a day.
     let today = (now / 86_400) as usize * 7919 % quotes.len().max(1);
@@ -328,7 +328,7 @@ impl App {
             let Some(app) = weak.upgrade() else { return };
             match row {
                 0 => app.themes.show(app.home.sample()),
-                settings::BOOKS => app.choose_folder(),
+                settings::BOOKS.. => app.open_setting(row),
                 _ => app.close_layer(),
             }
         });
@@ -416,6 +416,10 @@ impl App {
     fn key(self: &Rc<Self>, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
         use gdk::{Key, ModifierType as Mod};
         if modifiers.intersects(Mod::CONTROL_MASK | Mod::ALT_MASK | Mod::SUPER_MASK) {
+            return false;
+        }
+        // A new line in a summary.
+        if self.form.is_open() && !self.confirm.is_open() && modifiers.contains(Mod::SHIFT_MASK) && matches!(key, Key::Return | Key::KP_Enter) {
             return false;
         }
         if let Some(handled) = self.layer_key(key) {
@@ -515,19 +519,46 @@ impl App {
         });
     }
 
-    fn choose_folder(self: &Rc<Self>) {
-        let dialog = gtk::FileDialog::builder().title(tr("Books folder")).modal(true).build();
-        dialog.set_initial_folder(Some(&gio::File::for_path(library::folder())));
+    /// The settings that aren't a choice between a few options.
+    fn open_setting(self: &Rc<Self>, row: usize) {
+        match row {
+            settings::BOOKS => self.choose_folder(tr("Books folder"), "books", library::folder(), |app| {
+                app.redraw(true);
+                app.show_settings(settings::BOOKS);
+            }),
+            settings::NOTES => {
+                let start = notes::folder().unwrap_or_else(glib::home_dir);
+                self.choose_folder(tr("Notes folder"), "notes", start, |app| app.show_settings(settings::NOTES));
+            }
+            _ => {
+                self.sheet.widget.set_visible(false);
+                self.form.show_questions(&state::load(&state::file()).unwrap_or_default().questions());
+            }
+        }
+    }
+
+    fn save_questions(self: &Rc<Self>) {
+        let one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let questions: Vec<_> = self.form.texts().iter().map(|(_, question)| one_line(question)).collect();
+        if let Err(e) = state::save_setting(&state::file(), "questions", questions) {
+            return self.say(&t!("I couldn't save it: {}", e));
+        }
+        self.close_layer();
+    }
+
+    /// Lets a folder be chosen and saves it under `name`.
+    fn choose_folder(self: &Rc<Self>, title: &str, name: &'static str, start: PathBuf, then: impl FnOnce(&Rc<Self>) + 'static) {
+        let dialog = gtk::FileDialog::builder().title(title).modal(true).build();
+        dialog.set_initial_folder(Some(&gio::File::for_path(start)));
         let app = self.clone();
         dialog.select_folder(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
             // Closing it without choosing is an error too.
             let Some(folder) = chosen.ok().and_then(|folder| folder.path()) else { return };
-            let saved = folder.to_str().ok_or_else(|| std::io::Error::other("UTF-8")).and_then(|folder| state::save_setting(&state::file(), "books", folder));
+            let saved = folder.to_str().ok_or_else(|| std::io::Error::other("UTF-8")).and_then(|folder| state::save_setting(&state::file(), name, folder));
             if let Err(e) = saved {
                 return app.say(&t!("I couldn't save it: {}", e));
             }
-            app.redraw(true);
-            app.show_settings(settings::BOOKS);
+            then(&app);
         });
     }
 
@@ -693,7 +724,7 @@ impl App {
                 return Some(false);
             }
             if !self.form.next() {
-                self.save_summary();
+                if self.form.is_asking() { self.save_questions() } else { self.save_summary() }
             }
             return Some(true);
         }
@@ -757,8 +788,8 @@ impl App {
                 }
                 _ => return self.sheet.key(key),
             };
-            if choice == settings::BOOKS {
-                self.choose_folder();
+            if choice >= settings::BOOKS {
+                self.open_setting(choice);
                 return Some(true);
             }
             // The theme comes before the others.
@@ -826,6 +857,9 @@ impl App {
             }
         } else if self.form.is_open() {
             self.form.widget.set_visible(false);
+            if self.form.is_asking() {
+                return self.show_settings(settings::QUESTIONS);
+            }
             self.cover_up(false);
             // Only after the last page: with `r` the reader is in the middle of the chapter.
             let reader = self.reader.borrow().clone();
@@ -867,9 +901,14 @@ impl App {
         let swatches = theme::NAMES.iter().enumerate().map(swatch).collect::<String>();
         let end = if theme::chosen() + 1 == theme::NAMES.len() { "<b>]</b>" } else { " " };
         let theme = format!("<b>{:<14}</b>{swatches}{end} {}", tr("Theme"), tr(theme::NAMES[theme::chosen()]));
-        let folder = format!("<b>{:<14}</b> {}", tr("Books folder"), glib::markup_escape_text(&library::tilde(&library::folder())));
-        let folder = Row { text: folder, ..Row::default() };
-        let rows = std::iter::once(Row { text: theme, ..Row::default() }).chain(self.settings.get().choices().map(row)).chain([folder]).collect();
+        let plain = |name: &str, value: &str| Row { text: format!("<b>{name:<14}</b> {}", glib::markup_escape_text(value)), ..Row::default() };
+        let questions = state::load(&state::file()).unwrap_or_default().questions();
+        let others = [
+            plain(tr("Books folder"), &library::tilde(&library::folder())),
+            plain(tr("Notes folder"), &notes::folder().map_or_else(|| tr("not chosen yet").into(), |folder| library::tilde(&folder))),
+            plain(tr("Questions"), &if questions.is_empty() { tr("none, one free field").into() } else { questions.join(" · ") }),
+        ];
+        let rows = std::iter::once(Row { text: theme, ..Row::default() }).chain(self.settings.get().choices().map(row)).chain(others).collect();
         self.cover_up(true);
         // With a book open, its page is the sample.
         self.sample.set_visible(self.reader.borrow().is_none() && self.window.height() >= 700);
@@ -888,7 +927,7 @@ impl App {
             page.set_height(-((height / (size * leading)) as i32).max(1));
             pen.put(&page, (room - width) / 2.0, 0.0, &pen.ink);
         });
-        self.sheet.show(tr("Settings"), "", tr("j k choose · h l change · enter opens themes and folder · esc closes"), rows, selected);
+        self.sheet.show(tr("Settings"), "", tr("j k choose · h l change · enter opens · esc closes"), rows, selected);
     }
 
     fn change_theme(self: &Rc<Self>, step: isize) {
@@ -1005,9 +1044,9 @@ impl App {
         };
         let detail = match (highlight.note.is_empty(), highlight.sent) {
             (true, false) => "",
-            (true, true) => tr("The copy in obsidian stays."),
+            (true, true) => tr("The copy in your notes stays."),
             (false, false) => tr("Your note on it goes too."),
-            (false, true) => tr("Your note on it goes too. The copy in obsidian stays."),
+            (false, true) => tr("Your note on it goes too. The copy in your notes stays."),
         };
         let app = self.clone();
         self.confirm.ask(tr("Delete this highlight?"), &format!("“{}”", highlight.text.trim()), detail, [tr("cancel"), tr("delete")], move || {
@@ -1050,10 +1089,13 @@ impl App {
         let author = self.entries.borrow().iter().find(|e| e.key == key).map(|e| e.author.clone()).unwrap_or_default();
         let source = Source { title: &title, author: &author, address: article_address(&path, &key) };
         let new: Vec<_> = self.kept.borrow().iter().filter(|k| k.key == key && !k.highlight.sent).map(|k| k.highlight.clone()).collect();
+        if !new.is_empty() && notes::folder().is_none() {
+            return self.choose_folder(tr("Notes folder"), "notes", glib::home_dir(), move |app| app.send_highlights(row));
+        }
         self.highlights.set_hint(&if new.is_empty() {
-            t!("the highlights of {} are already in obsidian", title)
+            t!("the highlights of {} are already in your notes", title)
         } else {
-            match self.to_vault(&source, &key, None, &new) {
+            match self.to_notes(&source, &key, None, &new) {
                 Ok((_, note)) => {
                     self.show_highlights(row);
                     t!("{} in the note {}", poster::plural(new.len(), tr("passage"), tr("passages")).unwrap_or_default(), note)
@@ -1063,10 +1105,10 @@ impl App {
         });
     }
 
-    /// Writes in the vault and remembers which highlights are there.
-    fn to_vault(&self, source: &Source, key: &str, summary: Option<(&Summary, &str)>, highlights: &[Highlight]) -> Result<(String, String), String> {
-        let folder = vault::folder().ok_or(tr("I couldn't find the Leituras folder in obsidian"))?;
-        let written = vault::save(&folder, source, summary, highlights).map_err(|e| t!("I couldn't write in obsidian: {}", e))?;
+    /// Writes in the book's note and remembers which highlights are there.
+    fn to_notes(&self, source: &Source, key: &str, summary: Option<(&Summary, &str)>, highlights: &[Highlight]) -> Result<(String, String), String> {
+        let folder = notes::folder().ok_or(tr("not chosen yet"))?;
+        let written = notes::save(&folder, source, summary, highlights).map_err(|e| t!("I couldn't write the note: {}", e))?;
         let sent = state::change_highlights(&state::file(), key, |all| {
             for highlight in all {
                 highlight.sent |= highlights.iter().any(|h| (h.chapter, h.offset) == (highlight.chapter, highlight.offset));
@@ -1083,13 +1125,21 @@ impl App {
         let summary = state.summaries(&key).into_iter().find(|s| s.chapter == *part.files.start()).unwrap_or_default();
         let highlights: Vec<_> = state.highlights(&key).into_iter().filter(|h| part.files.contains(&h.chapter)).collect();
         self.cover_up(true);
-        self.form.show(&part.name, &summary, &highlights);
+        let old = |question: &str| summary.answers.iter().find(|(asked, _)| asked == question).map(|(_, answer)| answer.clone()).unwrap_or_default();
+        let mut questions = state.questions();
+        if questions.is_empty() {
+            questions.push(String::new());
+        }
+        // An answer stays, even if its question isn't asked anymore.
+        let gone: Vec<_> = summary.answers.iter().map(|(question, _)| question).filter(|question| !questions.contains(question)).cloned().collect();
+        let answers: Vec<_> = questions.into_iter().chain(gone).map(|question| (question.clone(), old(&question))).collect();
+        self.form.show(&part.name, &answers, &highlights);
     }
 
     fn save_summary(self: &Rc<Self>) {
         let Some(reader) = self.reader.borrow().clone() else { return };
-        let [idea, tradeoff, seen] = self.form.texts();
-        if [&idea, &tradeoff, &seen].iter().all(|text| text.is_empty()) {
+        let answers = self.form.texts();
+        if answers.is_empty() {
             return self.close_layer();
         }
         let part = reader.part();
@@ -1097,15 +1147,19 @@ impl App {
         let state = state::load(&state::file()).unwrap_or_default();
         let chapter = *part.files.start();
         let old = state.summaries(&key).into_iter().find(|s| s.chapter == chapter).unwrap_or_default();
-        let mut summary = Summary { chapter, section: part.name.clone(), idea, tradeoff, seen, at: state::now(), block: old.block.clone() };
-        // Here first, so that nothing is lost if the vault can't be written.
+        let mut summary = Summary { chapter, section: part.name.clone(), answers, at: state::now(), block: old.block.clone() };
+        // Here first, so that nothing is lost if the note can't be written.
         if let Err(e) = state::save_summary(&state::file(), &key, &summary) {
             return reader.say(&t!("I couldn't save the summary: {}", e));
+        }
+        if notes::folder().is_none() {
+            self.close_layer();
+            return reader.say(tr("summary saved · choose a notes folder in the settings to keep it there too"));
         }
         let new: Vec<_> = state.highlights(&key).into_iter().filter(|h| part.files.contains(&h.chapter) && !h.sent).collect();
         let (title, author) = (reader.title(), reader.author());
         let source = Source { title: &title, author: &author, address: article_address(&reader.path, &key) };
-        let notice = match self.to_vault(&source, &key, Some((&summary, &old.block)), &new) {
+        let notice = match self.to_notes(&source, &key, Some((&summary, &old.block)), &new) {
             Ok((block, note)) => {
                 summary.block = block;
                 match state::save_summary(&state::file(), &key, &summary) {
@@ -1177,7 +1231,7 @@ impl App {
         let articles = totals.books.iter().filter(|book| entry(&book.key).is_some_and(|e| article_address(&e.path, &e.key).is_some())).count();
         // The reader's own words first; then the last thing highlighted.
         let ideas = totals.books.iter().flat_map(|book| {
-            state.summaries(&book.key).into_iter().filter(|s| !s.idea.is_empty()).map(|s| (s.at, s.idea, book.title.clone()))
+            state.summaries(&book.key).into_iter().filter_map(|s| Some((s.at, s.answers.into_iter().next()?.1, book.title.clone())))
         });
         let highlights = totals.books.iter().flat_map(|book| {
             state.highlights(&book.key).into_iter().filter(|h| h.text.chars().count() < 180).map(|h| (h.at, h.text, book.title.clone()))

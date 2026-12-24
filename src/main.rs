@@ -13,6 +13,7 @@ mod home;
 mod library;
 mod log;
 mod markdown;
+mod notes;
 mod panel;
 mod pen;
 mod poster;
@@ -27,7 +28,6 @@ mod stats;
 mod theme;
 mod themes;
 mod time;
-mod vault;
 
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 

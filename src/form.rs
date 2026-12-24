@@ -1,22 +1,28 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use gtk4::{self as gtk, glib, prelude::*};
 
-use crate::{lang::tr, panel::{header, label, named, named_hint}, pen::Canvas, state::{Highlight, Summary}};
+use crate::{lang::tr, panel::{self, header, label, named}, pen::Canvas, state::Highlight};
 
 /// Quotes shown over the fields of a narrow window; more would push them off the screen.
 const QUOTES: usize = 3;
 /// Less than this and the quotes go over the fields, not beside them.
 const NARROW: i32 = 1050;
 
-/// Three sentences about a chapter, with what was highlighted in it to remember by.
+/// A chapter's summary, with what was highlighted in it to remember by. The reader's own questions are written here too.
 pub struct Form {
     pub widget: gtk::Box,
+    name: gtk::Label,
+    hint: gtk::Label,
     chapter: gtk::Label,
     quotes: gtk::Box,
-    fields: [gtk::TextView; 3],
+    writing: gtk::Box,
+    /// Each with its question.
+    fields: RefCell<Vec<(String, gtk::TextView)>>,
     /// The texts as they were when it opened.
-    before: RefCell<[String; 3]>,
+    before: RefCell<Vec<(String, String)>>,
+    /// Whether the questions are being written, not the answers.
+    asking: Cell<bool>,
 }
 
 impl Form {
@@ -38,17 +44,6 @@ impl Form {
         both.append(&writing);
         both.append(&side);
         body.append(&both);
-        let fields = ["Idea", "Trade-off", "Where I've seen it"].map(|name| {
-            let field = gtk::TextView::builder()
-                .wrap_mode(gtk::WrapMode::WordChar)
-                .accepts_tab(false)
-                .height_request(64)
-                .vexpand(true)
-                .build();
-            writing.append(&named(name, "field"));
-            writing.append(&field);
-            field
-        });
         let scroll = gtk::ScrolledWindow::builder().child(&body).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
         // Unseen: it only hears of the window's width.
         let room = Canvas::new(-1, 0);
@@ -65,22 +60,36 @@ impl Form {
                 // Over the fields, to be read before writing.
                 let side = kept.parent();
                 pair.reorder_child_after(&texts, side.as_ref().filter(|_| !wide));
-                side.inspect(|side| side.set_visible(wide || kept.first_child().is_some_and(|first| first.has_css_class("recall"))));
+                side.inspect(|side| side.set_visible(kept.first_child().is_some_and(|first| wide || first.has_css_class("recall"))));
                 fold(&kept, wide);
             });
         });
-        widget.append(&header("Summary").0);
+        let (header, name, _) = header("");
+        let hint = label("", "status");
+        widget.append(&header);
         widget.append(&room);
         widget.append(&scroll);
-        widget.append(&named_hint("enter goes to the next one and saves on the last · esc skips"));
-        Form { widget, chapter, quotes, fields, before: RefCell::default() }
+        widget.append(&hint);
+        Form { widget, name, hint, chapter, quotes, writing, fields: RefCell::default(), before: RefCell::default(), asking: Cell::new(false) }
     }
 
     pub fn is_open(&self) -> bool {
         self.widget.is_visible()
     }
 
-    pub fn show(&self, chapter: &str, summary: &Summary, highlights: &[Highlight]) {
+    pub fn is_asking(&self) -> bool {
+        self.asking.get()
+    }
+
+    /// Asks each question, with what was answered before.
+    pub fn show(&self, chapter: &str, answers: &[(String, String)], highlights: &[Highlight]) {
+        self.asking.set(false);
+        self.name.set_text(tr("Summary"));
+        self.hint.set_markup(&panel::hint(if answers.len() > 1 {
+            tr("enter goes to the next one and saves on the last · shift enter new line · esc skips")
+        } else {
+            tr("enter saves · shift enter new line · esc skips")
+        }));
         self.chapter.set_text(chapter);
         while let Some(old) = self.quotes.first_child() {
             self.quotes.remove(&old);
@@ -100,33 +109,95 @@ impl Form {
         let wide = self.widget.root().is_none_or(|root| root.width() >= NARROW);
         self.quotes.parent().inspect(|side| side.set_visible(wide || !highlights.is_empty()));
         fold(&self.quotes, wide);
-        for (field, text) in self.fields.iter().zip([&summary.idea, &summary.tradeoff, &summary.seen]) {
-            field.buffer().set_text(text);
-        }
-        self.before.replace(self.texts());
-        self.widget.set_visible(true);
-        self.fields[0].grab_focus();
+        self.fill(answers);
     }
 
-    /// Goes to the next field; false on the last one.
+    /// The questions themselves, one in each field.
+    pub fn show_questions(&self, questions: &[String]) {
+        self.asking.set(true);
+        self.name.set_text(tr("Questions"));
+        self.hint.set_markup(&panel::hint(tr("enter adds one more and saves on an empty one · esc closes")));
+        self.chapter.set_text(tr("What you want to ask yourself in each summary. With none, there is one free field."));
+        while let Some(old) = self.quotes.first_child() {
+            self.quotes.remove(&old);
+        }
+        self.quotes.parent().inspect(|side| side.set_visible(false));
+        let questions = questions.iter().map(String::as_str).chain([""]);
+        self.fill(&questions.map(|question| (String::new(), question.to_owned())).collect::<Vec<_>>());
+        // Where the next one is written.
+        self.fields.borrow().last().inspect(|(_, field)| {
+            field.grab_focus();
+        });
+    }
+
+    fn fill(&self, texts: &[(String, String)]) {
+        while let Some(old) = self.writing.first_child() {
+            self.writing.remove(&old);
+        }
+        self.fields.take();
+        texts.iter().for_each(|(question, text)| self.add(question, text));
+        self.before.replace(self.texts());
+        self.widget.set_visible(true);
+        self.fields.borrow().first().inspect(|(_, field)| {
+            field.grab_focus();
+        });
+    }
+
+    fn add(&self, question: &str, text: &str) {
+        let asking = self.asking.get();
+        let field = gtk::TextView::builder()
+            .wrap_mode(gtk::WrapMode::WordChar)
+            .accepts_tab(false)
+            .height_request(if asking { -1 } else { 64 })
+            .vexpand(!asking)
+            .build();
+        field.buffer().set_text(text);
+        let name = if asking { (self.fields.borrow().len() + 1).to_string() } else { question.to_owned() };
+        // The free field stands level with the first quote.
+        let name = label(if name.is_empty() { tr("In your words") } else { &name }, "field");
+        name.set_wrap(true);
+        name.set_ellipsize(gtk::pango::EllipsizeMode::None);
+        self.writing.append(&name);
+        self.writing.append(&field);
+        // A text measures itself before it knows its width, and is left too tall or too short.
+        let new = field.downgrade();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
+            new.upgrade().inspect(|field| field.queue_resize());
+        });
+        self.fields.borrow_mut().push((question.to_owned(), field));
+    }
+
+    /// Goes to the next field; false when there is nothing more to write.
     pub fn next(&self) -> bool {
-        let here = self.fields.iter().position(|field| field.has_focus()).unwrap_or(0);
-        self.fields.get(here + 1).is_some_and(|field| field.grab_focus())
+        let (here, last) = {
+            let fields = self.fields.borrow();
+            (fields.iter().position(|(_, field)| field.has_focus()).unwrap_or(0), fields.len() - 1)
+        };
+        if here == last && (!self.asking.get() || written(&self.fields.borrow()[here].1).is_empty()) {
+            return false;
+        }
+        if here == last {
+            self.add("", "");
+        }
+        self.fields.borrow()[here + 1].1.grab_focus()
     }
 
     /// What was written since it opened.
     pub fn unsaved(&self) -> Option<String> {
         let texts = self.texts();
-        (texts != *self.before.borrow()).then(|| texts.join(" "))
+        (texts != *self.before.borrow()).then(|| texts.into_iter().map(|(_, text)| text).collect::<Vec<_>>().join(" "))
     }
 
-    /// Idea, trade-off and where it was seen.
-    pub fn texts(&self) -> [String; 3] {
-        self.fields.each_ref().map(|field| {
-            let buffer = field.buffer();
-            buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).trim().to_owned()
-        })
+    /// What was written, with its question, leaving out the empty fields.
+    pub fn texts(&self) -> Vec<(String, String)> {
+        let texts = self.fields.borrow().iter().map(|(question, field)| (question.clone(), written(field))).collect::<Vec<_>>();
+        texts.into_iter().filter(|(_, text)| !text.is_empty()).collect()
     }
+}
+
+fn written(field: &gtk::TextView) -> String {
+    let buffer = field.buffer();
+    buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).trim().to_owned()
 }
 
 /// Hides the quotes there is no room for.

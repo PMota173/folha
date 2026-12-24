@@ -22,7 +22,7 @@ pub fn named_hint(text: &'static str) -> gtk::Label {
 
 /// Marks the keys in a hint like "enter opens · j k choose", and leaves the words quieter.
 pub fn hint(text: &str) -> String {
-    const NAMES: [&str; 9] = ["enter", "esc", "backspace", "/", "←", "→", "↑", "↓", "?"];
+    const NAMES: [&str; 10] = ["enter", "shift", "esc", "backspace", "/", "←", "→", "↑", "↓", "?"];
     let is_key = |word: &str| NAMES.contains(&word) || (word.len() == 1 && word.chars().all(|c| c.is_ascii_alphabetic()));
     let part = |part: &str| {
         let words: Vec<_> = part.split(' ').collect();

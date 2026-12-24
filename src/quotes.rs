@@ -99,7 +99,7 @@ impl Quotes {
         text.set_max_width_chars(MEASURE);
         text.set_halign(gtk::Align::Start);
         text.set_lines(10);
-        let about = [highlight.section.clone(), report::day(highlight.at), if highlight.sent { tr("in obsidian").into() } else { String::new() }];
+        let about = [highlight.section.clone(), report::day(highlight.at), if highlight.sent { tr("in your notes").into() } else { String::new() }];
         let about = about.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
         let left = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
         left.append(&text);

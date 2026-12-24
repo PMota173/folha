@@ -58,9 +58,8 @@ pub struct Summary {
     pub chapter: usize,
     /// The chapter's name.
     pub section: String,
-    pub idea: String,
-    pub tradeoff: String,
-    pub seen: String,
+    /// Each question with its answer. The free field has no question.
+    pub answers: Vec<(String, String)>,
     pub at: u64,
     /// What it became in the book's note, to find it there again.
     pub block: String,
@@ -136,12 +135,17 @@ impl State {
             .flatten()
             .filter_map(|(chapter, saved)| {
                 let text = |field: &str| saved[field].as_str().unwrap_or_default().to_owned();
+                let pair = |pair: &Value| Some((pair[0].as_str()?.to_owned(), pair[1].as_str()?.to_owned()));
+                let answers = match saved["answers"].as_array() {
+                    Some(answers) => answers.iter().filter_map(pair).collect(),
+                    // The three questions everyone had at first, named as in the notes.
+                    None => [("Ideia", "idea"), ("Trade-off", "tradeoff"), ("Onde já vi isso", "seen")]
+                        .map(|(question, field)| (question.to_owned(), text(field))).into_iter().filter(|(_, answer)| !answer.is_empty()).collect(),
+                };
                 Some(Summary {
                     chapter: chapter.parse().ok()?,
                     section: text("section"),
-                    idea: text("idea"),
-                    tradeoff: text("tradeoff"),
-                    seen: text("seen"),
+                    answers,
                     at: saved["at"].as_u64().unwrap_or(0),
                     block: text("block"),
                 })
@@ -156,6 +160,11 @@ impl State {
     /// A setting saved by name, where the order of the options may change.
     pub fn name(&self, name: &str) -> Option<&str> {
         self.0["settings"][name].as_str()
+    }
+
+    /// What the reader wants to be asked in a summary.
+    pub fn questions(&self) -> Vec<String> {
+        self.0["settings"]["questions"].as_array().into_iter().flatten().filter_map(|question| Some(question.as_str()?.to_owned())).collect()
     }
 
     /// Files read before, which may live outside the library.
@@ -211,9 +220,9 @@ pub fn change_highlights(file: &Path, key: &str, change: impl FnOnce(&mut Vec<Hi
 pub fn save_summary(file: &Path, key: &str, summary: &Summary) -> io::Result<()> {
     let State(mut state) = load(file)?;
     ensure_object(&mut state, "summaries");
-    let Summary { chapter, section, idea, tradeoff, seen, at, block } = summary;
+    let Summary { chapter, section, answers, at, block } = summary;
     state["summaries"][key][chapter.to_string()] =
-        json!({ "section": section, "idea": idea, "tradeoff": tradeoff, "seen": seen, "at": at, "block": block });
+        json!({ "section": section, "answers": answers, "at": at, "block": block });
     write(file, &state)
 }
 
@@ -271,10 +280,12 @@ mod tests {
         };
         change_highlights(&file, "a", |all| all.push(highlight(2, "depois"))).unwrap();
         change_highlights(&file, "a", |all| all.push(highlight(1, "antes"))).unwrap();
-        let summary = Summary { chapter: 7, idea: "profundo".into(), at: 3, ..Summary::default() };
+        let summary = Summary { chapter: 7, answers: vec![("".into(), "profundo".into()), ("Why?".into(), "so".into())], at: 3, ..Summary::default() };
         save_summary(&file, "a", &summary).unwrap();
         assert_eq!(load(&file).unwrap().summaries("a"), [summary]);
         save_setting(&file, "size", 4).unwrap();
+        save_setting(&file, "questions", vec!["Why?".to_owned()]).unwrap();
+        assert_eq!(load(&file).unwrap().questions(), ["Why?"]);
         let state = load(&file).unwrap();
         assert_eq!(state.highlights("a"), [highlight(1, "antes"), highlight(2, "depois")]);
         assert_eq!((state.setting("size"), state.setting("font")), (Some(4), None));
@@ -292,6 +303,8 @@ mod tests {
         let state = State(json!({ "last": "/a.epub", "positions": { "a": { "chapter": 2, "offset": 9 } } }));
         let a = state.position("a");
         assert_eq!((a.chapter, a.offset, a.percent, a.at), (2, 9, Some(0.0), 0));
-        assert!(state.paths().is_empty());
+        assert!(state.paths().is_empty() && state.questions().is_empty());
+        let state = State(json!({ "summaries": { "a": { "3": { "idea": "x", "tradeoff": "", "seen": "y" } } } }));
+        assert_eq!(state.summaries("a")[0].answers, [("Ideia".into(), "x".into()), ("Onde já vi isso".to_owned(), "y".to_owned())]);
     }
 }

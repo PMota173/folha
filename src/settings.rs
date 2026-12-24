@@ -10,7 +10,7 @@ struct Choice {
     default: usize,
 }
 
-const CHOICES: [Choice; 8] = [
+const CHOICES: [Choice; 9] = [
     Choice {
         key: "font",
         name: "Font",
@@ -51,6 +51,8 @@ const CHOICES: [Choice; 8] = [
     Choice { key: "footer", name: "Footer", options: &[("shown", ""), ("hidden", "")], default: 0 },
     // In the order of the words in `lang`.
     Choice { key: "language", name: "Language", options: &[("English", ""), ("Português", ""), ("Español", "")], default: 0 },
+    // See `wants_summary` in `reader.rs`.
+    Choice { key: "summary", name: "Summary", options: &[("only with r", ""), ("at the end of each chapter", "")], default: 0 },
 ];
 
 pub const SIZE: usize = 1;
@@ -58,6 +60,8 @@ pub const FOOTER: usize = 6;
 const LANGUAGE: usize = 7;
 /// The row of the books folder: the theme comes before the choices, and it comes after them.
 pub const BOOKS: usize = CHOICES.len() + 1;
+pub const NOTES: usize = BOOKS + 1;
+pub const QUESTIONS: usize = NOTES + 1;
 
 /// The chosen option of each choice.
 #[derive(Clone, Copy)]

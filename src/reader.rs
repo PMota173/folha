@@ -604,16 +604,20 @@ impl Reader {
         self.parts.iter().find(|part| part.files.contains(&here)).expect("they cover the book")
     }
 
-    /// Whether this is the end of a chapter that was really read and has no summary yet.
+    /// Whether this is the end of a chapter that was really read and has no summary yet, for who wants to be asked.
     fn wants_summary(&self) -> bool {
         let part = self.part();
         let (first, last) = (*part.files.start(), *part.files.end());
         if self.chapter.get() != last || self.asked.borrow().contains(&first) {
             return false;
         }
+        let state = state::load(&state::file()).unwrap_or_default();
+        if state.setting("summary") != Some(1) {
+            return false;
+        }
         self.close_visit();
         let key = self.key_in_state();
-        if state::load(&state::file()).unwrap_or_default().summaries(&key).iter().any(|s| s.chapter == first) {
+        if state.summaries(&key).iter().any(|s| s.chapter == first) {
             return false;
         }
         let words: usize = part.files.clone().map(|file| self.book.borrow_mut().words(file)).sum();

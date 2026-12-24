@@ -12,7 +12,7 @@ An EPUB reader in Rust, GTK 4 and WebKitGTK 6. The bar is the level of Omarchy's
 | Lists, searches and sheets | `panel.rs`, `quotes.rs`, `form.rs`, `confirm.rs` |
 | Reading time | `log.rs` (records), `stats.rs` (interprets), `time.rs`, `poster.rs`, `report.rs` |
 | Drawing | `pen.rs`, `dither.rs`, `ruler.rs`, `theme.rs` (colors), `themes.rs` (choosing them) |
-| Data | `epub.rs`, `state.rs`, `settings.rs`, `vault.rs` (Obsidian) |
+| Data | `epub.rs`, `state.rs`, `settings.rs`, `notes.rs` (Markdown notes) |
 | Outside the app | `article.rs` and `article.js` (web), `assistant.rs` (the `claude` command), `dictionary.rs` |
 | Texts | `lang.rs`, `words.rs` |
 
@@ -21,7 +21,7 @@ An EPUB reader in Rust, GTK 4 and WebKitGTK 6. The bar is the level of Omarchy's
 Several people or agents can work together: each in their own worktree, with small commits. Only Pedro decides what goes into `master`.
 
 - **Interface and usability:** `*.css`, `panel.rs`, `home.rs`, `shelf.rs`, `card.rs`, `quotes.rs`, `time.rs`, `poster.rs` and the keys in `reader.rs`.
-- **Security:** whatever comes from outside is hostile. Start with `epub.rs` (zip and XML), the `folha://` scheme and `reader.js` (a book must not run scripts or reach the network), `article.rs` (links and `curl`), `assistant.rs` (what goes on the command line) and `vault.rs` (paths inside the vault).
+- **Security:** whatever comes from outside is hostile. Start with `epub.rs` (zip and XML), the `folha://` scheme and `reader.js` (a book must not run scripts or reach the network), `article.rs` (links and `curl`), `assistant.rs` (what goes on the command line) and `notes.rs` (paths inside the notes folder).
 - **Performance:** `library.rs` and `epub.rs` (opening many books), `reader.js` (`measure`, `findOffset` and `left_from` walk the whole chapter), `shelf.rs` and `dither.rs` (covers).
 
 `app.rs`, `reader.rs`, `reader.js` and `words.rs` belong to everyone: change only the part you need and don't reformat the rest. Security and performance work doesn't change how things look; if it has to, show before and after in pictures.
