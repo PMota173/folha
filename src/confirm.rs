@@ -90,8 +90,8 @@ impl Confirm {
         match key {
             Key::Escape => self.close(false),
             Key::Return | Key::KP_Enter | Key::space => self.close(self.go.is_focus()),
-            Key::h | Key::Left => _ = self.keep.grab_focus(),
-            Key::l | Key::Right => _ = self.go.grab_focus(),
+            Key::Left => _ = self.keep.grab_focus(),
+            Key::Right => _ = self.go.grab_focus(),
             Key::Tab | Key::ISO_Left_Tab => _ = if self.go.is_focus() { self.keep.grab_focus() } else { self.go.grab_focus() },
             _ => {}
         }

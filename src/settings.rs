@@ -13,7 +13,7 @@ struct Choice {
     default: usize,
 }
 
-const CHOICES: [Choice; 11] = [
+const CHOICES: [Choice; 12] = [
     Choice {
         key: "font",
         name: "Font",
@@ -54,6 +54,8 @@ const CHOICES: [Choice; 11] = [
     Choice { key: "footer", name: "Footer", options: &[("shown", ""), ("hidden", "")], default: 0 },
     // What can be done, under the page. See `show_status` in `reader.rs`.
     Choice { key: "bar", name: "Reading bar", options: &[("always", ""), ("when the mouse moves", ""), ("only with tab", "")], default: 0 },
+    // See `arrow` in `panel.rs`.
+    Choice { key: "keys", name: "Move with", options: &[("arrows", ""), ("vim", "")], default: 0 },
     // In the order of the words in `lang`.
     Choice { key: "language", name: "Language", options: &[("English", ""), ("Português", ""), ("Español", "")], default: 0 },
     // For the dictionary and the AI. The codes are the dictionaries'.
@@ -70,8 +72,9 @@ const CHOICES: [Choice; 11] = [
 pub const SIZE: usize = 1;
 pub const FOOTER: usize = 6;
 const BAR: usize = 7;
-const LANGUAGE: usize = 8;
-const TRANSLATION: usize = 9;
+const VIM: usize = 8;
+const LANGUAGE: usize = 9;
+const TRANSLATION: usize = 10;
 /// The row of the books folder: the theme comes before the choices, and it comes after them.
 pub const BOOKS: usize = CHOICES.len() + 1;
 pub const NOTES: usize = BOOKS + 1;
@@ -124,6 +127,11 @@ impl Settings {
 
     pub fn bar(&self) -> Bar {
         [Bar::Always, Bar::Mouse, Bar::Tab][self.0[BAR]]
+    }
+
+    /// Whether h, j, k and l work as arrows.
+    pub fn vim(&self) -> bool {
+        self.0[VIM] == 1
     }
 
     /// Name and current option of each choice.

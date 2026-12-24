@@ -4,6 +4,7 @@ Run `{folha} config` first. It lists every setting with its options and what is 
 
 - `theme`: two colors for the whole app. "Automatic" follows the system. "Yours" reads `background` and `foreground` from `~/.config/folha/theme.toml`, which you may write.
 - `font`, `size`, `margin`, `leading`, `pages`: how the text of a book looks.
+- `keys`: "vim" makes h, j, k and l work as arrows, for people who are used to it.
 - `books`: the folder with their .epub files. Folders inside it become shelves. If they have books somewhere else, offer that folder.
 - `notes`: a folder for highlights and summaries, one Markdown file for each book. If they use Obsidian, Logseq or similar, a folder in there is a good choice.
 - `questions`: what they want to ask themselves in the summary of a chapter, one argument for each question. An empty one, "", goes back to a free field.

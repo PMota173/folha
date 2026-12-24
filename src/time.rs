@@ -296,7 +296,7 @@ impl Time {
             tab(tr("year"), "a", matches!(period, Period::Year(_))),
             tab(tr("all"), "t", period == Period::Always),
         ].join("   "));
-        self.hint.set_markup(&hint(tr("h l change the period · j k choose the book · enter opens · r review · esc back")));
+        self.hint.set_markup(&hint(tr("← → change the period · ↑ ↓ choose the book · enter opens · r review · esc back")));
         self.present(&name, false);
     }
 
@@ -311,7 +311,7 @@ impl Time {
         self.piece.set(0);
         self.name.set_text(title);
         self.tabs.set_text(&left.map_or(String::new(), |left| t!("~{} to the end", duration(left))));
-        self.hint.set_markup(&hint(tr("j k choose the chapter · esc back")));
+        self.hint.set_markup(&hint(tr("↑ ↓ choose the chapter · esc back")));
         self.present(title, true);
     }
 

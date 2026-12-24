@@ -14,7 +14,7 @@ pub fn label(text: &str, class: &str) -> gtk::Label {
 }
 
 /// Asks the window to act as if a key was pressed, or an option chosen: see `App::press`.
-fn press(widget: &impl IsA<gtk::Widget>, names: &[&str]) {
+pub fn press(widget: &impl IsA<gtk::Widget>, names: &[&str]) {
     let (widget, names) = (widget.clone().upcast::<gtk::Widget>(), names.iter().map(|name| name.to_variant()).collect::<Vec<_>>());
     // After the click is over: the answer may rewrite the very label that was clicked.
     glib::idle_add_local_once(move || {
@@ -78,9 +78,49 @@ fn underline(foot: &gtk::Label, at: Option<usize>) {
     foot.set_attributes(attributes.as_ref());
 }
 
-/// The key with this name in a hint or in the list of keys.
+thread_local! {
+    /// Whether h, j, k and l work as arrows too, and the hints show them.
+    static VIM: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn use_vim(on: bool) {
+    VIM.set(on);
+}
+
+const VIM_KEYS: [(&str, &str); 4] = [("←", "h"), ("↓", "j"), ("↑", "k"), ("→", "l")];
+
+/// The arrow a vim key stands for, and whether it is with shift.
+pub fn arrow(key: gdk::Key) -> Option<(gdk::Key, bool)> {
+    let letter = key.to_lower().name().filter(|_| VIM.get())?;
+    let (arrow, _) = VIM_KEYS.iter().find(|(_, vim)| *vim == letter)?;
+    Some((key_named(arrow)?, key.is_upper() && !key.is_lower()))
+}
+
+/// The arrows of a hint as the letters that stand for them, if the reader wants those.
+fn in_vim(text: &str) -> String {
+    if !VIM.get() {
+        return text.into();
+    }
+    let text = text.replace("↑ ↓", "↓ ↑");
+    let letter = |word: &str| VIM_KEYS.iter().find(|(arrow, _)| *arrow == word).map(|(_, letter)| *letter);
+    let (mut words, mut held) = (vec![], false);
+    let mut all = text.split(' ').peekable();
+    while let Some(word) = all.next() {
+        match letter(word) {
+            _ if word == "shift" && all.peek().is_some_and(|next| letter(next).is_some()) => held = true,
+            Some(letter) => words.push(if held { letter.to_uppercase() } else { letter.into() }),
+            None => {
+                held = false;
+                words.push(word.into());
+            }
+        }
+    }
+    words.join(" ")
+}
+
+/// The key with this name in a hint or in the list of keys, with or without shift.
 pub fn key_named(name: &str) -> Option<gdk::Key> {
-    let name = match name {
+    let name = match name.strip_prefix("shift ").unwrap_or(name) {
         "enter" => "Return",
         "esc" => "Escape",
         "backspace" => "BackSpace",
@@ -110,6 +150,7 @@ pub fn named_hint(text: &'static str) -> gtk::Label {
 /// Marks the keys in a hint like "enter opens · j k choose", and leaves the words quieter. Each key is a link for `foot`.
 pub fn hint(text: &str) -> String {
     const NAMES: [&str; 11] = ["enter", "shift", "esc", "tab", "backspace", "/", "←", "→", "↑", "↓", "?"];
+    let text = in_vim(text);
     let is_key = |word: &str| NAMES.contains(&word) || (word.len() == 1 && word.chars().all(|c| c.is_ascii_alphabetic()));
     let part = |part: &str| {
         let words: Vec<_> = part.split(' ').collect();
@@ -124,6 +165,10 @@ pub fn hint(text: &str) -> String {
         match keys {
             [] => said,
             [key] => format!("<a href='{key}'><b>{key}</b>{}{said}</a>", if said.is_empty() { "" } else { "\u{a0}" }),
+            ["shift", arrows @ ..] if arrows.iter().all(|key| VIM_KEYS.iter().any(|(arrow, _)| arrow == key)) => {
+                let arrows = arrows.iter().map(|key| format!("<a href='shift {key}'><b>{key}</b></a>")).collect::<Vec<_>>();
+                format!("<b>shift</b>\u{a0}{}\u{a0}{said}", arrows.join("\u{a0}"))
+            }
             // Two at once can't be clicked.
             ["shift", ..] => format!("<b>{}</b>\u{a0}{said}", keys.join("\u{a0}")),
             _ => format!("{}\u{a0}{said}", keys.iter().map(|key| format!("<a href='{key}'><b>{key}</b></a>")).collect::<Vec<_>>().join("\u{a0}")),
@@ -144,8 +189,8 @@ pub fn leader() -> Canvas {
 /// A key as it is on the keyboard. Two spaces separate keys that do the same, and one the keys of a sequence.
 fn caps(keys: &str) -> gtk::Box {
     let caps = gtk::Box::builder().spacing(6).valign(gtk::Align::Start).build();
-    for keys in keys.split("  ") {
-        let first = keys.split(' ').next().unwrap_or(keys);
+    for keys in in_vim(keys).split("  ") {
+        let first = first_of(keys);
         for key in keys.split(' ') {
             let cap = label(key, "cap");
             press_on_click(&cap, first);
@@ -153,6 +198,12 @@ fn caps(keys: &str) -> gtk::Box {
         }
     }
     caps
+}
+
+/// What to press for the first of some keys. Shift goes with the one after it.
+fn first_of(keys: &str) -> &str {
+    let keys = keys.split("  ").next().unwrap_or(keys);
+    if keys.starts_with("shift ") { keys } else { keys.split(' ').next().unwrap_or(keys) }
 }
 
 /// Leaves the list of keys and presses one of them.
@@ -235,6 +286,8 @@ pub struct Row {
     pub section: String,
     /// Drawn elsewhere, in place of all the rest.
     pub body: Option<gtk::Widget>,
+    /// Something drawn right after the text.
+    pub art: Option<gtk::Widget>,
     /// A chapter's pages, drawn before its name.
     pub pages: Option<Pages>,
     /// The chapter this row belongs to. The ones after its first show only when it is unfolded.
@@ -383,8 +436,9 @@ impl Panel {
             let text = label("", "text");
             text.set_markup(&row.text);
             clickable(&text);
-            text.set_hexpand(row.pages.is_none());
+            text.set_hexpand(row.pages.is_none() && row.art.is_none());
             line.append(&text);
+            row.art.iter().for_each(|art| line.append(art));
             if let Some(pages) = row.pages {
                 let pages = pages.draw();
                 squares.add_widget(&pages);
@@ -516,7 +570,7 @@ impl Panel {
                 action.set_ellipsize(gtk::pango::EllipsizeMode::None);
                 action.set_wrap(true);
                 action.set_max_width_chars(34);
-                press_on_click(&action, tr(keys).split(' ').next().unwrap_or_default());
+                press_on_click(&action, first_of(tr(keys)));
                 grid.attach(&caps(tr(keys)), 0, i as i32 + 1, 1, 1);
                 grid.attach(&action, 1, i as i32 + 1, 1, 1);
             }
@@ -565,16 +619,16 @@ impl Panel {
             return Some(false);
         }
         let direction = match key {
-            Key::j => gtk::DirectionType::Down,
-            Key::k => gtk::DirectionType::Up,
+            Key::Down => gtk::DirectionType::Down,
+            Key::Up => gtk::DirectionType::Up,
             Key::slash if self.search.get_visible() => return Some(self.search.grab_focus()),
             Key::q => return None,
-            Key::l | Key::Right | Key::h | Key::Left => {
+            Key::Right | Key::Left => {
                 let row = self.selected();
                 let Some((row, group)) = row.and_then(|row| Some((row, self.groups.borrow().get(row).copied().flatten()?))) else {
                     return Some(false);
                 };
-                let open = matches!(key, Key::l | Key::Right);
+                let open = key == Key::Right;
                 self.unfolded.set(open.then_some(group));
                 let head = self.groups.borrow().iter().position(|g| *g == Some(group)).unwrap_or(row);
                 self.list.invalidate_filter();
@@ -585,7 +639,7 @@ impl Panel {
         };
         if self.sections.borrow().is_empty() {
             let scroll = self.rows.vadjustment();
-            scroll.set_value(scroll.value() + if key == Key::j { 80.0 } else { -80.0 });
+            scroll.set_value(scroll.value() + if key == Key::Down { 80.0 } else { -80.0 });
         } else {
             self.widget.child_focus(direction);
             if self.selected() == Some(0) {
@@ -610,6 +664,22 @@ mod tests {
         for part in ["enter", "esc", "tab", "backspace", "/", "?", "←", "→", "↑", "↓", "J", "espaço", "+", "−"] {
             assert!(key_named(part).is_some(), "{part}");
         }
+        assert_eq!(["→  space", "v e", "shift →  shift ←"].map(first_of), ["→", "v", "shift →"]);
+        assert_eq!(hint("shift ↑ ↓ extend").matches("<a href='shift ").count(), 2);
         assert!(!hint("a página não abriu porque o site respondeu com <erro>").contains("<b>"));
+    }
+
+    #[test]
+    fn vim_letters_stand_for_the_arrows() {
+        assert_eq!(arrow(gdk::Key::j), None);
+        assert_eq!(in_vim("↑ ↓ choose"), "↑ ↓ choose");
+        use_vim(true);
+        assert_eq!(arrow(gdk::Key::j), Some((gdk::Key::Down, false)));
+        assert_eq!(arrow(gdk::Key::H), Some((gdk::Key::Left, true)));
+        assert_eq!(arrow(gdk::Key::n), None);
+        assert_eq!(in_vim("↑ ↓ choose · shift ↑ ↓ extend · ← → change"), "j k choose · J K extend · h l change");
+        assert_eq!(in_vim("shift →  shift ←"), "L  H");
+        assert_eq!(in_vim("shift enter new line"), "shift enter new line");
+        use_vim(false);
     }
 }

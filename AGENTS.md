@@ -34,6 +34,7 @@ Several people or agents can work together: each in their own worktree, with sma
 - What can't be undone asks first, with `confirm.rs`: it shows what would be lost, the button names the action and the focus starts on the safe one. What the same key undoes, like a bookmark, doesn't ask.
 - Footers show only keys that work there. `hint` makes each key a link, and `panel::foot` makes the links press it (`App::press`), so a footer is also the buttons of its screen. Every reading key appears in `?`.
 - The ruler is the book to scale, and a table of contents' dots tie the name to the number.
+- In the code and in hints, moving is always with arrows. `panel::arrow` and `hint` turn them into h, j, k and l for who chose vim: don't match those letters anywhere else.
 - Everything works from the keyboard and with the mouse, and each screen says what can be done in it, in half and quarter tiles, in light and dark themes.
 - Nothing blocks the interface: heavy work goes in `gio::spawn_blocking`, as in `shelf::load_cover`.
 

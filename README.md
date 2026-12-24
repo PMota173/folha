@@ -108,8 +108,8 @@ Every screen shows its keys at the bottom, and you can click them too. While rea
 
 | Key | What it does |
 | --- | --- |
-| <kbd>j</kbd> <kbd>k</kbd> | next and previous page |
-| <kbd>J</kbd> <kbd>K</kbd> | next and previous chapter |
+| <kbd>→</kbd> <kbd>←</kbd> | next and previous page |
+| <kbd>shift</kbd> <kbd>→</kbd> <kbd>←</kbd> | next and previous chapter |
 | <kbd>0</kbd> to <kbd>9</kbd> | jump to a tenth of the book; <kbd>backspace</kbd> goes back |
 | <kbd>t</kbd> | contents |
 | <kbd>/</kbd> | search: the library at home, the book while reading |
@@ -122,6 +122,8 @@ Every screen shows its keys at the bottom, and you can click them too. While rea
 | <kbd>tab</kbd> | show the bar of keys, if you hid it in the settings |
 | <kbd>z</kbd> | hide or show the footer |
 | <kbd>esc</kbd> | back home |
+
+If you are used to vim, set "Move with" to vim in the settings. Then <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> work as arrows, and the screens show them instead.
 
 With the mouse, click the margins to turn the page, the ruler at the bottom to jump through the book, a footnote number to open the note, or double-click a word to look it up.
 

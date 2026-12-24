@@ -334,13 +334,13 @@ impl Home {
     pub fn key(&self, key: gdk::Key) -> bool {
         use gdk::Key;
         let step = match key {
-            Key::h | Key::Left => -1,
-            Key::l | Key::Right => 1,
-            Key::j | Key::Down => {
+            Key::Left => -1,
+            Key::Right => 1,
+            Key::Down => {
                 self.drawers[self.drawer.get()].button.grab_focus();
                 return true;
             }
-            Key::k | Key::Up => {
+            Key::Up => {
                 self.shelf.focus(0);
                 return true;
             }

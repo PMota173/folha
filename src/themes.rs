@@ -240,6 +240,46 @@ impl Picker {
     }
 }
 
+const SMALL: (f32, f32) = (15.0, 4.0);
+const SMALL_OPEN: f32 = 30.0;
+
+/// The themes in a row of the settings: small books in their own colors, with the one in use open.
+pub fn small_shelf() -> Canvas {
+    let (wide, gap) = SMALL;
+    let chosen = theme::chosen();
+    let place = move |i: usize| i as f32 * (wide + gap) + if i > chosen { SMALL_OPEN - wide } else { 0.0 };
+    let shelf = Canvas::new((place(theme::NAMES.len()) - gap) as i32, 32);
+    shelf.set_valign(gtk::Align::Center);
+    shelf.set_draw(move |pen, _, height| {
+        for (i, name) in theme::NAMES.iter().enumerate() {
+            let pen = pen.wearing(&Theme::named(name));
+            let (x, open) = (place(i), i == chosen);
+            let top = if open { 0.0 } else { 5.0 + [0.0, 3.0, 1.0, 5.0, 2.0][i % 5] };
+            let (width, tall) = (if open { SMALL_OPEN } else { wide }, height - top);
+            pen.fill(x, top, width, tall, &pen.paper);
+            if open {
+                // A page with a few lines.
+                for line in 0..4 {
+                    pen.block(x + 6.0, 8.0 + line as f32 * 5.0, if line == 3 { 10.0 } else { SMALL_OPEN - 12.0 }, 2.0);
+                }
+            } else {
+                COATS[i % COATS.len()].inspect(|coat| pen.pattern(*coat, x, top + 6.0, width, tall - 6.0));
+            }
+            pen.frame(x, top, width, tall, 1.0);
+        }
+    });
+    let click = gtk::GestureClick::new();
+    // Or the row would open too.
+    click.connect_pressed(|click, _, _, _| _ = click.set_state(gtk::EventSequenceState::Claimed));
+    click.connect_released(move |click, _, x, _| {
+        let hit = (0..theme::NAMES.len()).rfind(|i| place(*i) <= x as f32).unwrap_or(0);
+        click.widget().inspect(|shelf| panel::press(shelf, &[&format!("set 0 {hit}")]));
+    });
+    shelf.add_controller(click);
+    shelf.set_cursor_from_name(Some("pointer"));
+    shelf
+}
+
 /// Width and height of the open one.
 fn open_size(width: f32, height: f32) -> (f32, f32) {
     let wide = OPEN.min(width * if width < 700.0 { 0.66 } else { 0.56 });

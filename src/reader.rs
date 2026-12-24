@@ -167,7 +167,12 @@ impl Reader {
         footer.append(&bar);
         footer.append(&place);
         footer.append(&left);
-        footer.append(&status);
+        // Arrows come from another font, taller than the letters. An unseen one keeps their room, or the page would change size with the hint.
+        let arrow = gtk::Label::builder().label("<b>↑</b>").use_markup(true).opacity(0.0).accessible_role(gtk::AccessibleRole::Presentation).build();
+        let end = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        end.append(&arrow);
+        end.append(&status);
+        footer.append(&end);
         let layout = gtk::Box::new(gtk::Orientation::Vertical, 0);
         layout.append(&view);
         layout.append(&ruler);
@@ -484,7 +489,7 @@ impl Reader {
                             self.close_panel();
                             return None;
                         }
-                        Key::k | Key::h | Key::Up | Key::Left | Key::Page_Up => self.close_panel(),
+                        Key::Up | Key::Left | Key::Page_Up => self.close_panel(),
                         Key::q => return None,
                         _ => {}
                     }
@@ -504,10 +509,10 @@ impl Reader {
         }
         match key {
             Key::space if shift => self.turn(-1),
-            Key::j | Key::l | Key::space | Key::Down | Key::Right | Key::Page_Down => self.turn(1),
-            Key::k | Key::h | Key::Up | Key::Left | Key::Page_Up => self.turn(-1),
-            Key::J => self.skip(1),
-            Key::K => self.skip(-1),
+            Key::Down | Key::Right if shift => self.skip(1),
+            Key::Up | Key::Left if shift => self.skip(-1),
+            Key::space | Key::Down | Key::Right | Key::Page_Down => self.turn(1),
+            Key::Up | Key::Left | Key::Page_Up => self.turn(-1),
             Key::BackSpace => self.back(),
             Key::f => self.show_links(None),
             _ if key.to_unicode().is_some_and(|c| c.is_ascii_digit()) => {
@@ -613,8 +618,8 @@ impl Reader {
     fn choose_key(self: &Rc<Self>, key: gdk::Key, shift: bool) {
         use gdk::Key;
         let step = match key.to_lower() {
-            Key::j | Key::l | Key::Down | Key::Right => 1,
-            Key::k | Key::h | Key::Up | Key::Left => -1,
+            Key::Down | Key::Right => 1,
+            Key::Up | Key::Left => -1,
             Key::Escape | Key::v | Key::q => return self.stop_choosing(),
             Key::Return | Key::KP_Enter => return self.highlight(false),
             Key::n => return self.highlight(true),
@@ -749,7 +754,7 @@ impl Reader {
                 let answer = assistant::ask(question, &reader.title(), &context, &passage, &cancel).await;
                 if !cancel.is_cancelled() {
                     let text = answer.unwrap_or_else(|e| e);
-                    reader.answer.show_text(question.name(), &glib::markup_escape_text(&text), tr("j k scroll · esc back"));
+                    reader.answer.show_text(question.name(), &glib::markup_escape_text(&text), tr("↑ ↓ scroll · esc back"));
                 }
             });
         });
@@ -851,7 +856,7 @@ impl Reader {
             let words: usize = reader.survey().iter().map(|(words, _)| words).sum();
             reader.panel.set_detail(&t!("{}% of {} pages", reader.percent.get().round(), words.div_ceil(PAGE)));
             if many {
-                reader.panel.set_hint(tr("square = page · enter opens · l h sections · esc back"));
+                reader.panel.set_hint(tr("square = page · enter opens · → ← sections · esc back"));
             }
         });
     }
@@ -912,7 +917,7 @@ impl Reader {
             understand.extend([("v e", "explain the passage with AI"), ("v t", "translate the passage with AI"), ("v c", "an example of the passage with AI")]);
         }
         self.panel.show_keys(tr("Keys"), tr("esc back"), &[
-            ("Pages", &[("j  space", "next"), ("k", "previous"), ("J  K", "next and previous chapter"), ("0–9", "to a tenth of the book"), ("backspace", "back to before the jump")]),
+            ("Pages", &[("→  space", "next"), ("←", "previous"), ("shift →  shift ←", "next and previous chapter"), ("0–9", "to a tenth of the book"), ("backspace", "back to before the jump")]),
             ("Go to", &[("t", "contents, with the pages of each chapter"), ("/", "search the book"), ("b", "bookmarks"), ("d", "highlights")]),
             ("Keep", &[("m", "bookmark the page or remove it"), ("v", "pick a passage to highlight, or drag over it"), ("v y", "copy the passage"), ("r", "chapter summary")]),
             ("Understand", &understand),
@@ -1124,7 +1129,7 @@ impl Reader {
         self.left.set_text(&self.time_left.get().map_or(String::new(), |left| t!("~{} left", stats::duration(left.max(60.0)))));
         if self.choosing.get() {
             self.status.set_text("");
-            self.bar.set_markup(&hint(tr("j k choose · J K extend · esc back")));
+            self.bar.set_markup(&hint(tr("↑ ↓ choose · shift ↑ ↓ extend · esc back")));
         } else if !self.notice.borrow().is_empty() {
             self.place.set_text(&self.notice.borrow());
         } else if page.section.is_empty() {

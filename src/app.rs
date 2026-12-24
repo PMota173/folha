@@ -26,7 +26,7 @@ use crate::{
     state::{self, Highlight, State, Summary},
     stats::{self, Period},
     theme::{self, Theme},
-    themes::Picker,
+    themes::{self, Picker},
     time::Time,
 };
 
@@ -167,6 +167,7 @@ impl App {
         };
 
         let settings = Settings::load(&state::file());
+        panel::use_vim(settings.vim());
         lang::set(settings.language());
         let slot: Rc<RefCell<std::rc::Weak<App>>> = Rc::default();
         let app_of = slot.clone();
@@ -460,18 +461,23 @@ impl App {
             // It would be typed.
             gtk::prelude::GtkWindowExt::set_focus(&self.window, gtk::Widget::NONE);
         }
-        if self.key(key, gdk::ModifierType::empty()) {
+        let shift = if name.starts_with("shift ") { gdk::ModifierType::SHIFT_MASK } else { gdk::ModifierType::empty() };
+        if self.key(key, shift) {
             return;
         }
         // What GTK does by itself with the ones that aren't ours.
-        let direction = match key {
-            Key::Return => {
-                match (text, gtk::prelude::GtkWindowExt::focus(&self.window)) {
-                    (Some(text), _) => text.emit_activate(),
-                    (_, focus) => _ = focus.inspect(|focus| _ = focus.activate()),
-                }
-                return;
+        if key == Key::Return {
+            match (text, gtk::prelude::GtkWindowExt::focus(&self.window)) {
+                (Some(text), _) => text.emit_activate(),
+                (_, focus) => _ = focus.inspect(|focus| _ = focus.activate()),
             }
+        }
+        self.move_focus(key);
+    }
+
+    fn move_focus(&self, arrow: gdk::Key) {
+        use gdk::Key;
+        let direction = match arrow {
             Key::Down => gtk::DirectionType::Down,
             Key::Up => gtk::DirectionType::Up,
             Key::Left => gtk::DirectionType::Left,
@@ -502,6 +508,17 @@ impl App {
 
     /// Whether the key was ours.
     fn key(self: &Rc<Self>, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+        use gdk::ModifierType as Mod;
+        let typing = gtk::prelude::GtkWindowExt::focus(&self.window).is_some_and(|focus| focus.is::<gtk::Text>() || focus.is::<gtk::TextView>());
+        let plain = !modifiers.intersects(Mod::CONTROL_MASK | Mod::ALT_MASK | Mod::SUPER_MASK);
+        let Some((arrow, shift)) = panel::arrow(key).filter(|_| plain && !typing) else { return self.act(key, modifiers) };
+        if !self.act(arrow, if shift { Mod::SHIFT_MASK } else { Mod::empty() }) {
+            self.move_focus(arrow);
+        }
+        true
+    }
+
+    fn act(self: &Rc<Self>, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
         use gdk::{Key, ModifierType as Mod};
         if modifiers.intersects(Mod::CONTROL_MASK | Mod::ALT_MASK | Mod::SUPER_MASK) {
             return false;
@@ -552,8 +569,6 @@ impl App {
             return true;
         }
         match key {
-            Key::j => self.window.child_focus(gtk::DirectionType::Down),
-            Key::k => self.window.child_focus(gtk::DirectionType::Up),
             Key::n => self.ask_link() == (),
             Key::slash => {
                 if !in_library {
@@ -887,8 +902,8 @@ impl App {
         }
         if self.poster.is_visible() {
             match key {
-                Key::h | Key::Left => self.show_poster(self.period.get().moved(-1)),
-                Key::l | Key::Right => self.show_poster(self.period.get().moved(1)),
+                Key::Left => self.show_poster(self.period.get().moved(-1)),
+                Key::Right => self.show_poster(self.period.get().moved(1)),
                 Key::m => self.show_poster(Period::this_month()),
                 Key::a => self.show_poster(self.period.get().year()),
                 Key::g => self.keep_poster(),
@@ -901,11 +916,11 @@ impl App {
             let period = self.period.get();
             let period = match key {
                 Key::q => return None,
-                Key::j | Key::Down => return Some(self.time.step(1) == ()),
-                Key::k | Key::Up => return Some(self.time.step(-1) == ()),
+                Key::Down => return Some(self.time.step(1) == ()),
+                Key::Up => return Some(self.time.step(-1) == ()),
                 _ if self.time.is_of_book() => return Some(true),
-                Key::h | Key::Left => period.moved(-1),
-                Key::l | Key::Right => period.moved(1),
+                Key::Left => period.moved(-1),
+                Key::Right => period.moved(1),
                 Key::m => Period::this_month(),
                 Key::a => period.year(),
                 Key::t => Period::Always,
@@ -926,8 +941,8 @@ impl App {
         }
         if self.themes.is_open() {
             match key {
-                Key::h | Key::Left => self.themes.step(-1),
-                Key::l | Key::Right => self.themes.step(1),
+                Key::Left => self.themes.step(-1),
+                Key::Right => self.themes.step(1),
                 Key::Return | Key::KP_Enter => self.keep_theme(),
                 Key::q => return None,
                 _ => {}
@@ -953,8 +968,8 @@ impl App {
                     self.close_layer();
                     return Some(true);
                 }
-                Key::h | Key::Left | Key::minus => -1,
-                Key::l | Key::Right | Key::plus | Key::equal => 1,
+                Key::Left | Key::minus => -1,
+                Key::Right | Key::plus | Key::equal => 1,
                 Key::a => {
                     self.close_layer();
                     return Some(true);
@@ -1076,15 +1091,13 @@ impl App {
             let options = options.map(|(i, option)| if i == chosen { format!("<b>[{option}]</b>") } else { format!("<a href='set {at} {i}'> {option} </a>") });
             Row { text: format!("<b>{name:<14}</b>{}", options.collect::<Vec<_>>().join(space)), ..Row::default() }
         };
-        let letter = if space.is_empty() { " a" } else { " a " };
-        let swatch = |(i, name): (usize, &&str)| {
-            let Theme { background, foreground } = Theme::named(name);
-            let before = if i == theme::chosen() { "<b>[</b>" } else if i == theme::chosen() + 1 { "<b>]</b>" } else { space };
-            format!("{before}<a href='set 0 {i}'><span background='{background}' foreground='{foreground}'>{letter}</span></a>")
+        // The space before the books makes up for the letters missing here.
+        let theme = Row {
+            text: format!("<b>{:<12}</b>", tr("Theme")),
+            art: Some(themes::small_shelf().upcast()),
+            detail: tr(theme::NAMES[theme::chosen()]).into(),
+            ..Row::default()
         };
-        let swatches = theme::NAMES.iter().enumerate().map(swatch).collect::<String>();
-        let end = if theme::chosen() + 1 == theme::NAMES.len() { "<b>]</b>" } else { " " };
-        let theme = format!("<b>{:<14}</b>{swatches}{end} {}", tr("Theme"), tr(theme::NAMES[theme::chosen()]));
         let plain = |name: &str, value: &str| Row { text: format!("<b>{name:<14}</b> {}", glib::markup_escape_text(value)), ..Row::default() };
         let questions = state::load(&state::file()).unwrap_or_default().questions();
         let (found, helper) = (assistant::found(), assistant::chosen());
@@ -1103,7 +1116,7 @@ impl App {
             }
             None => others.push(plain(tr("AI"), tr("install Claude Code, Codex or OpenCode to use this"))),
         }
-        let rows = std::iter::once(Row { text: theme, ..Row::default() }).chain((1..).zip(self.settings.get().choices()).map(row)).chain(others).collect();
+        let rows = std::iter::once(theme).chain((1..).zip(self.settings.get().choices()).map(row)).chain(others).collect();
         self.cover_up(true);
         // With a book open, its page is the sample.
         self.sample.set_visible(self.reader.borrow().is_none() && self.window.height() >= 700);
@@ -1122,7 +1135,7 @@ impl App {
             page.set_height(-((height / (size * leading)) as i32).max(1));
             pen.put(&page, (room - width) / 2.0, 0.0, &pen.ink);
         });
-        self.sheet.show(tr("Settings"), "", tr("j k choose · h l change · enter opens · esc closes"), rows, selected);
+        self.sheet.show(tr("Settings"), "", tr("↑ ↓ choose · ← → change · enter opens · esc closes"), rows, selected);
     }
 
     fn change_theme(self: &Rc<Self>, step: isize) {
@@ -1188,9 +1201,11 @@ impl App {
     }
 
     fn wear(self: &Rc<Self>, settings: Settings) {
-        let renamed = settings.language() != self.settings.replace(settings).language();
+        let before = self.settings.replace(settings);
+        let renamed = (settings.language(), settings.vim()) != (before.language(), before.vim());
         self.dress();
         if renamed {
+            panel::use_vim(settings.vim());
             lang::set(settings.language());
             self.redraw(true);
             self.home.write_again();
@@ -1242,7 +1257,7 @@ impl App {
         self.cover_up(true);
         let nothing = tr("No highlights yet. While reading, v picks a passage and enter highlights it.");
         let count = poster::plural(rows.len(), tr("passage"), tr("passages")).unwrap_or_default();
-        let keys = if rows.is_empty() { "esc back" } else { "j k choose · esc back" };
+        let keys = if rows.is_empty() { "esc back" } else { "↑ ↓ choose · esc back" };
         self.highlights.show(tr("Highlights"), nothing, tr(keys), rows, selected);
         self.highlights.set_detail(&count);
     }
@@ -1444,7 +1459,7 @@ impl App {
         self.poster.set_visible(true);
         self.picture.set_paintable(gdk::Paintable::NONE);
         if totals.pages == 0 {
-            return self.poster_hint.set_markup(&hint(&t!("nothing read: {} · h l change the period · esc back", report::period_name(period))));
+            return self.poster_hint.set_markup(&hint(&t!("nothing read: {} · ← → change the period · esc back", report::period_name(period))));
         }
         let state = state::load(&state::file()).unwrap_or_default();
         let theme = Theme::load();
@@ -1466,7 +1481,7 @@ impl App {
         let quote = quote.map(|(_, text, title)| (text.split_whitespace().collect::<Vec<_>>().join(" "), title));
         let page = Poster { period, totals, articles, covers, quote };
         self.picture.set_paintable(poster::draw(&self.window, &theme, &page).as_ref());
-        self.poster_hint.set_markup(&hint(tr("g saves the image · h l change the period · m month · a year · esc back")));
+        self.poster_hint.set_markup(&hint(tr("g saves the image · ← → change the period · m month · a year · esc back")));
     }
 
     fn keep_poster(&self) {
