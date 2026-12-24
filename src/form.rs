@@ -65,7 +65,7 @@ impl Form {
             });
         });
         let (header, name, _) = header("");
-        let hint = label("", "status");
+        let hint = panel::foot("status");
         widget.append(&header);
         widget.append(&room);
         widget.append(&scroll);

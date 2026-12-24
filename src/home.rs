@@ -164,7 +164,8 @@ impl Home {
         let article = drawers[3].1.clone();
         let drawers = drawers.into_iter().map(|(drawer, _)| drawer).collect();
         widget.append(&cabinet);
-        let hint = label("", "hint");
+        let hint = panel::foot("hint");
+        hint.set_justify(gtk::Justification::Center);
         hint.set_xalign(0.5);
         widget.append(&hint);
 

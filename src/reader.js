@@ -95,6 +95,7 @@
     const end = page + 1 < pages ? offsetOf(page + 1) : Number.MAX_SAFE_INTEGER;
     send({ page, pages, offset, start, end, text: excerpt(start), fresh, amount: amount(start, end), left: left_from(start) });
     fresh = false;
+    tell();
   }
 
   // What there is to read between two offsets: words of text and of code, and figures.
@@ -181,7 +182,8 @@
     const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
     let block, code, start, text = "";
     const flush = () => {
-      const pieces = code ? text.match(/.*\n?/g) : Array.from(sentences.segment(text), (s) => s.segment);
+      // A line break in the file isn't the end of a sentence.
+      const pieces = code ? text.match(/.*\n?/g) : Array.from(sentences.segment(text.replace(/\s/g, " ")), (s) => s.segment);
       let at = start;
       for (const piece of pieces) {
         const skipped = code ? 0 : piece.length - piece.trimStart().length;
@@ -207,7 +209,17 @@
   }
 
   // The parts the selection goes from and to, or the exact text chosen with the mouse.
-  let anchor = 0, head = 0, exact = null;
+  let anchor = 0, head = 0, exact = null, picking = false;
+  // Where the chosen text is on the screen, for what can be done with it to stay beside it.
+  function tell() {
+    if (!picking || getSelection().isCollapsed) return;
+    const boxes = Array.from(getSelection().getRangeAt(0).getClientRects()).filter((box) => box.width && box.left < innerWidth && box.right > 0);
+    if (boxes.length) send({ at: [Math.min(...boxes.map((box) => box.left)), Math.min(...boxes.map((box) => box.top)), Math.max(...boxes.map((box) => box.bottom))] });
+  }
+  function drop() {
+    if (picking) send({ picked: false });
+    picking = false;
+  }
   function chosen() {
     if (exact) return exact;
     const [first, last] = [parts[Math.min(anchor, head)], parts[Math.max(anchor, head)]];
@@ -340,6 +352,16 @@
     }
   }
 
+  // WebKit gives the text of a highlight its usual color even when selected, which hides it: there the selection goes alone.
+  let painted = [];
+  function paint() {
+    const selection = getSelection();
+    const selected = selection.isCollapsed ? null : selection.getRangeAt(0);
+    const apart = (range) => !selected || range.compareBoundaryPoints(Range.END_TO_START, selected) >= 0 || range.compareBoundaryPoints(Range.START_TO_END, selected) <= 0;
+    CSS.highlights.set("folha", new Highlight(...painted.filter(apart)));
+  }
+  document.addEventListener("selectionchange", paint);
+
   const ready = () => "folha" in document.documentElement.dataset;
 
   globalThis.folha = {
@@ -355,6 +377,8 @@
       const first = parts.findIndex(([at, length]) => (exact ? at + length > from : at >= from));
       anchor = head = first < 0 ? parts.length - 1 : first;
       select(...chosen());
+      picking = true;
+      tell();
       return true;
     },
     move(step, extend) {
@@ -364,6 +388,7 @@
       select(...chosen());
       const target = pageOf(parts[head][0]);
       if (target !== page) open(target);
+      else tell();
     },
     chosen() {
       const [from, length] = chosen();
@@ -418,10 +443,13 @@
       const text = textOf(document.body).slice(offsetOf(page), next).toLowerCase();
       return JSON.stringify([...new Set(text.match(/\p{L}[\p{L}'’-]*/gu) ?? [])]);
     },
-    unselect: () => getSelection().removeAllRanges(),
+    unselect() {
+      picking = false;
+      getSelection().removeAllRanges();
+    },
     paint(highlights) {
-      const ranges = highlights.map(([from, length]) => rangeAt(from, length)).filter(Boolean);
-      CSS.highlights.set("folha", new Highlight(...ranges));
+      painted = highlights.map(([from, length]) => rangeAt(from, length)).filter(Boolean);
+      paint();
     },
     // How many of these elements, in order, start on this page or before it.
     reached(ids) {
@@ -454,6 +482,7 @@
       const next = page + step;
       if (next < 0 || next >= pages) send({ turn: step });
       else {
+        drop();
         select();
         open(next);
       }
@@ -473,6 +502,13 @@
     event.preventDefault();
     send({ link: addressOf(href), note: marksNote(link) });
   }, true);
+
+  // Choosing with the mouse ends like choosing with the keys. Two clicks are for the dictionary.
+  document.addEventListener("mousedown", drop);
+  document.addEventListener("mouseup", (event) => {
+    if (event.button || event.detail > 1 || !ready() || !getSelection().toString().trim()) return;
+    if (folha.choose()) send({ picked: true });
+  });
 
   document.addEventListener("dblclick", () => {
     const word = getSelection().toString().trim();

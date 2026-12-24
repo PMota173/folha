@@ -15,7 +15,7 @@ use crate::{
     library::{self, Entry},
     log, markdown,
     notes::{self, Source},
-    panel::{self, Panel, Row, header, hint, label, leader, named_hint},
+    panel::{self, Panel, Row, foot, header, hint, label, leader, named_hint},
     pen::{Canvas, Pattern},
     poster::{self, Poster},
     quotes::{Book, Quotes},
@@ -108,7 +108,6 @@ struct Kept {
     highlight: Highlight,
 }
 
-const HIGHLIGHT_KEYS: &str = "enter opens · n note · x deletes · o sends to notes · y copies · esc back";
 
 fn progress(percent: Option<f64>) -> String {
     match percent {
@@ -234,13 +233,14 @@ impl App {
         sample.set_overflow(gtk::Overflow::Hidden);
         sheet.widget.insert_child_after(&sample, sheet.widget.first_child().as_ref());
         let highlights = Panel::new();
+        highlights.open_on_double_click();
         let quotes = Quotes::new(&highlights);
         let note = gtk::Entry::builder().hexpand(true).build();
         let prompt = vertical("sheet");
         prompt.set_valign(gtk::Align::End);
         prompt.set_visible(false);
         prompt.append(&note);
-        let prompt_hint = label("", "status");
+        let prompt_hint = foot("status");
         prompt.append(&prompt_hint);
         let layers = gtk::Overlay::builder().child(&stack).build();
         let form = Form::new();
@@ -251,7 +251,7 @@ impl App {
         let poster = vertical("panel");
         poster.set_visible(false);
         let picture = gtk::Picture::builder().vexpand(true).css_classes(["poster"]).build();
-        let poster_hint = label("", "status");
+        let poster_hint = foot("status");
         poster.append(&picture);
         poster.append(&poster_hint);
         for layer in [&highlights.widget, &time.widget, &poster, &form.widget, &sheet.widget, &themes.widget, &prompt] {
@@ -288,6 +288,13 @@ impl App {
             reader: RefCell::default(),
         });
         slot.replace(Rc::downgrade(&this));
+        // What the clicked keys do, from any screen.
+        let press = gio::SimpleAction::new("press", Some(glib::VariantTy::STRING));
+        let weak = Rc::downgrade(&this);
+        press.connect_activate(move |_, name| {
+            weak.upgrade().zip(name.and_then(|name| name.str())).inspect(|(app, name)| app.press(name));
+        });
+        this.window.add_action(&press);
         this.connect();
         this.refresh();
         this
@@ -342,9 +349,9 @@ impl App {
             match row {
                 _ if app.picking.get() => app.pick_dictionary(row),
                 0 => app.themes.show(app.home.sample()),
-                settings::ASSISTANT => app.close_layer(),
-                settings::BOOKS.. => app.open_setting(row),
-                _ => app.close_layer(),
+                settings::BOOKS.. if row != settings::ASSISTANT => app.open_setting(row),
+                // A click beside the options only takes the row. Enter is in `layer_key`.
+                _ => {}
             }
         });
         let weak = Rc::downgrade(self);
@@ -435,6 +442,62 @@ impl App {
             _ => glib::Propagation::Proceed,
         });
         self.window.add_controller(keys);
+    }
+
+    /// A key clicked at the foot of a screen, or an option of the settings, like `set 3 1`.
+    fn press(self: &Rc<Self>, name: &str) {
+        if let Some(option) = name.strip_prefix("set ") {
+            if let Some((row, option)) = option.split_once(' ').and_then(|(row, option)| Some((row.parse().ok()?, option.parse().ok()?))) {
+                self.set_option(row, option);
+            }
+            return;
+        }
+        use gdk::Key;
+        let Some(key) = panel::key_named(name) else { return };
+        let focus = gtk::prelude::GtkWindowExt::focus(&self.window);
+        let text = focus.and_downcast::<gtk::Text>();
+        if text.is_some() && key.to_unicode().is_some_and(|letter| !letter.is_control()) {
+            // It would be typed.
+            gtk::prelude::GtkWindowExt::set_focus(&self.window, gtk::Widget::NONE);
+        }
+        if self.key(key, gdk::ModifierType::empty()) {
+            return;
+        }
+        // What GTK does by itself with the ones that aren't ours.
+        let direction = match key {
+            Key::Return => {
+                match (text, gtk::prelude::GtkWindowExt::focus(&self.window)) {
+                    (Some(text), _) => text.emit_activate(),
+                    (_, focus) => _ = focus.inspect(|focus| _ = focus.activate()),
+                }
+                return;
+            }
+            Key::Down => gtk::DirectionType::Down,
+            Key::Up => gtk::DirectionType::Up,
+            Key::Left => gtk::DirectionType::Left,
+            Key::Right => gtk::DirectionType::Right,
+            _ => return,
+        };
+        self.window.child_focus(direction);
+    }
+
+    /// Goes straight to an option of the settings.
+    fn set_option(self: &Rc<Self>, row: usize, option: usize) {
+        let step = |now: usize| option as isize - now as isize;
+        match row.checked_sub(1) {
+            None => self.change_theme(step(theme::chosen())),
+            _ if row == settings::ASSISTANT => {
+                let now = assistant::found().iter().position(|tool| Some(*tool) == assistant::chosen()).unwrap_or(0);
+                if let Err(e) = assistant::change(step(now)) {
+                    self.say(&t!("I couldn't save it: {}", e));
+                }
+            }
+            Some(choice) => {
+                let now = self.settings.get().choices().nth(choice).map(|(_, _, now)| now);
+                now.inspect(|now| self.change_setting(choice, step(*now)));
+            }
+        }
+        self.show_settings(row);
     }
 
     /// Whether the key was ours.
@@ -884,7 +947,12 @@ impl App {
                 self.show_dictionaries(choice);
                 return Some(true);
             }
+            let opens = choice == 0 || (choice >= settings::BOOKS && choice != settings::ASSISTANT);
             let step = match key {
+                Key::Return | Key::KP_Enter if !opens => {
+                    self.close_layer();
+                    return Some(true);
+                }
                 Key::h | Key::Left | Key::minus => -1,
                 Key::l | Key::Right | Key::plus | Key::equal => 1,
                 Key::a => {
@@ -1001,17 +1069,18 @@ impl App {
 
     fn show_settings(self: &Rc<Self>, selected: usize) {
         self.picking.set(false);
-        let row = |(name, options, chosen): (&str, Vec<&str>, usize)| {
-            let options = options.iter().enumerate();
-            let options = options.map(|(i, option)| if i == chosen { format!("<b>[{option}]</b>") } else { format!(" {option} ") });
-            Row { text: format!("<b>{name:<14}</b>{}", options.collect::<Vec<_>>().join(" ")), ..Row::default() }
-        };
         // In a narrow window they stand together, for all of them to be in sight.
-        let (letter, space) = if self.window.width() < 1000 { (" a", "") } else { (" a ", " ") };
+        let space = if self.window.width() < 1000 { "" } else { " " };
+        let row = |(at, (name, options, chosen)): (usize, (&str, Vec<&str>, usize))| {
+            let options = options.iter().enumerate();
+            let options = options.map(|(i, option)| if i == chosen { format!("<b>[{option}]</b>") } else { format!("<a href='set {at} {i}'> {option} </a>") });
+            Row { text: format!("<b>{name:<14}</b>{}", options.collect::<Vec<_>>().join(space)), ..Row::default() }
+        };
+        let letter = if space.is_empty() { " a" } else { " a " };
         let swatch = |(i, name): (usize, &&str)| {
             let Theme { background, foreground } = Theme::named(name);
             let before = if i == theme::chosen() { "<b>[</b>" } else if i == theme::chosen() + 1 { "<b>]</b>" } else { space };
-            format!("{before}<span background='{background}' foreground='{foreground}'>{letter}</span>")
+            format!("{before}<a href='set 0 {i}'><span background='{background}' foreground='{foreground}'>{letter}</span></a>")
         };
         let swatches = theme::NAMES.iter().enumerate().map(swatch).collect::<String>();
         let end = if theme::chosen() + 1 == theme::NAMES.len() { "<b>]</b>" } else { " " };
@@ -1029,12 +1098,12 @@ impl App {
         match helper {
             Some(tool) => {
                 let names = found.iter().map(|tool| assistant::TOOLS[*tool].1).collect();
-                others.push(row((tr("AI"), names, found.iter().position(|other| *other == tool).unwrap_or(0))));
+                others.push(row((settings::ASSISTANT, (tr("AI"), names, found.iter().position(|other| *other == tool).unwrap_or(0)))));
                 others.push(plain(tr("Set up"), &t!("with {}, which asks what you like and changes the settings", assistant::TOOLS[tool].1)));
             }
             None => others.push(plain(tr("AI"), tr("install Claude Code, Codex or OpenCode to use this"))),
         }
-        let rows = std::iter::once(Row { text: theme, ..Row::default() }).chain(self.settings.get().choices().map(row)).chain(others).collect();
+        let rows = std::iter::once(Row { text: theme, ..Row::default() }).chain((1..).zip(self.settings.get().choices()).map(row)).chain(others).collect();
         self.cover_up(true);
         // With a book open, its page is the sample.
         self.sample.set_visible(self.reader.borrow().is_none() && self.window.height() >= 700);
@@ -1173,7 +1242,7 @@ impl App {
         self.cover_up(true);
         let nothing = tr("No highlights yet. While reading, v picks a passage and enter highlights it.");
         let count = poster::plural(rows.len(), tr("passage"), tr("passages")).unwrap_or_default();
-        let keys = if rows.is_empty() { "esc back" } else { HIGHLIGHT_KEYS };
+        let keys = if rows.is_empty() { "esc back" } else { "j k choose · esc back" };
         self.highlights.show(tr("Highlights"), nothing, tr(keys), rows, selected);
         self.highlights.set_detail(&count);
     }

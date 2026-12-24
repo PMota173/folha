@@ -7,7 +7,7 @@ use gtk4::{self as gtk, gdk, glib, graphene, prelude::*};
 use crate::{
     home::Sample,
     lang::tr,
-    panel::{self, header, label},
+    panel::{self, foot, header},
     pen::{Canvas, Pattern, Pen, Side},
     ruler,
     shelf::{BOARD, draw_board, load_cover},
@@ -50,7 +50,7 @@ impl Picker {
         let canvas = Canvas::new(-1, 160);
         canvas.set_vexpand(true);
         canvas.set_overflow(gtk::Overflow::Hidden);
-        let hint = label("", "status");
+        let hint = foot("status");
         widget.append(&header("Theme").0);
         widget.append(&canvas);
         widget.append(&hint);

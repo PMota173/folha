@@ -1,11 +1,11 @@
-use std::{cell::{Cell, RefCell}, collections::HashSet, path::{Path, PathBuf}, rc::{Rc, Weak}};
+use std::{cell::{Cell, RefCell}, collections::HashSet, path::{Path, PathBuf}, rc::{Rc, Weak}, time::{Duration, Instant}};
 
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 use serde_json::Value;
 use webkit6::{NetworkSession, PolicyDecisionType, UserContentInjectedFrames, UserScript,
     UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebContext, WebView, prelude::*};
 
-use crate::{lang::tr, assistant::{self, Question}, dictionary, epub::{Epub, Heading, Part, parts}, log::{self, Clock}, panel::{Pages, Panel, Row, hint, label}, pen::Canvas, poster::plural, ruler, settings::Settings, shelf::draw_ribbon, state::{self, Highlight, Mark}, stats, theme::Theme};
+use crate::{lang::tr, assistant::{self, Question}, dictionary, epub::{Epub, Heading, Part, parts}, log::{self, Clock}, panel::{Pages, Panel, Row, foot, hint, label}, pen::Canvas, poster::plural, ruler, settings::{Bar, Settings}, shelf::draw_ribbon, state::{self, Highlight, Mark}, stats, theme::Theme};
 
 /// More than this and the search words are too common to help.
 const MAX_HITS: usize = 300;
@@ -34,6 +34,30 @@ struct Page {
 
 /// Where a row leads: a chapter and a query for the page.
 type Target = (usize, String);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Peek {
+    /// Until some time after its last move.
+    Mouse(Instant),
+    /// Until the next key.
+    Tab,
+}
+
+/// What the bar goes without in a narrow window, from the first to go. `?` has them all.
+const EXTRA: [usize; 6] = [6, 5, 4, 7, 3, 1];
+
+/// As much of the bar as there is room for.
+fn fit(bar: &str, fits: impl Fn(&str) -> bool) -> String {
+    let mut parts: Vec<_> = bar.split(" · ").map(Some).collect();
+    let text = |parts: &[Option<&str>]| parts.iter().flatten().copied().collect::<Vec<_>>().join(" · ");
+    for extra in EXTRA {
+        if fits(&text(&parts)) {
+            break;
+        }
+        parts[extra] = None;
+    }
+    text(&parts)
+}
 
 /// What the reader needs the app to ask.
 pub enum Ask {
@@ -96,8 +120,18 @@ pub struct Reader {
     marks: RefCell<Vec<Mark>>,
     /// Chapters and offsets to return to after a jump.
     trail: RefCell<Vec<(usize, u64)>>,
-    /// Whether the keys are choosing text to highlight.
+    /// Whether text to highlight is being chosen.
     choosing: Cell<bool>,
+    /// What can be done with the chosen text, beside it.
+    menu: gtk::Label,
+    /// Left, top and bottom of the chosen text in the view.
+    chosen_at: Cell<[i32; 3]>,
+    /// What can be done with the book, in place of the chapter's name.
+    bar: gtk::Label,
+    wanted: Cell<Bar>,
+    /// Whether the bar was called for now, by the mouse or by tab.
+    peek: Cell<Option<Peek>>,
+    pointer: Cell<Option<(f64, f64)>>,
     /// The page being read, as it goes to the log, and for how long.
     visit: RefCell<Option<Value>>,
     clock: RefCell<Clock>,
@@ -122,11 +156,15 @@ impl Reader {
         let percent = Rc::new(Cell::new(0.0));
         let (blocks, at) = (ruler::blocks(&book.borrow(), &parts), percent.clone());
         ruler.set_draw(move |pen, width, _| ruler::draw(pen, 24.0, width - 48.0, 12.0, &blocks, at.get(), false));
+        ruler.set_cursor_from_name(Some("pointer"));
+        let bar = foot("bar");
+        bar.set_hexpand(true);
         let place = label("", "title");
         place.set_hexpand(true);
         let left = label("", "title");
         let status = label("", "dim");
         let footer = gtk::Box::builder().spacing(28).css_classes(["status", "reading"]).build();
+        footer.append(&bar);
         footer.append(&place);
         footer.append(&left);
         footer.append(&status);
@@ -146,6 +184,11 @@ impl Reader {
         ribbon.update_property(&[gtk::accessible::Property::Label(tr("bookmarked"))]);
         ribbon.set_draw(|pen, width, height| draw_ribbon(pen, 2.0, 0.0, width - 4.0, height - 4.0));
         widget.add_overlay(&ribbon);
+        let menu = foot("float");
+        menu.set_halign(gtk::Align::Start);
+        menu.set_valign(gtk::Align::Start);
+        menu.set_visible(false);
+        widget.add_overlay(&menu);
         widget.add_overlay(&panel.widget);
         let answer = Panel::sheet();
         widget.add_overlay(&answer.widget);
@@ -189,6 +232,12 @@ impl Reader {
             marks: RefCell::new(marks),
             trail: RefCell::default(),
             choosing: Cell::new(false),
+            menu,
+            chosen_at: Cell::default(),
+            bar,
+            wanted: Cell::new(settings.bar()),
+            peek: Cell::default(),
+            pointer: Cell::default(),
             visit: RefCell::default(),
             clock: RefCell::default(),
             ask: Box::new(ask),
@@ -202,6 +251,31 @@ impl Reader {
         reader.layout.connect_can_focus_notify(move |_| {
             weak.upgrade().inspect(|reader| reader.run_clock());
         });
+        let click = gtk::GestureClick::new();
+        let weak = Rc::downgrade(&reader);
+        click.connect_released(move |_, _, x, _| {
+            let Some(reader) = weak.upgrade() else { return };
+            let width = f64::from(reader.ruler.width()) - 48.0;
+            reader.jump_to(((x - 24.0) / width.max(1.0)).clamp(0.0, 1.0));
+        });
+        reader.ruler.add_controller(click);
+        let weak = Rc::downgrade(&reader);
+        reader.ruler.connect_resized(move |_, _| {
+            let weak = weak.clone();
+            // Sizes can't change in the middle of handing them out.
+            glib::idle_add_local_once(move || {
+                weak.upgrade().inspect(|reader| reader.show_status());
+            });
+        });
+        let motion = gtk::EventControllerMotion::new();
+        // Before the web view, which keeps the moves over it.
+        motion.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(&reader);
+        motion.connect_motion(move |_, x, y| {
+            weak.upgrade().inspect(|reader| reader.pointed(x, y));
+        });
+        reader.layout.add_controller(motion);
+
         let weak = Rc::downgrade(&reader);
         reader.panel.connect_chosen(move |row| {
             let Some(reader) = weak.upgrade() else { return };
@@ -250,6 +324,8 @@ impl Reader {
     pub fn dress(&self, theme: &Theme, settings: &Settings) {
         dress(&self.view, theme, settings);
         self.clean.set(settings.hides_footer());
+        self.wanted.set(settings.bar());
+        self.peek.take();
         self.show_status();
         if !self.loading.get() {
             self.run("folha.relayout()", |_| {});
@@ -421,6 +497,11 @@ impl Reader {
             self.choose_key(key, shift);
             return Some(true);
         }
+        let peek = self.peek.get();
+        if key == Key::Tab || peek == Some(Peek::Tab) {
+            self.peek.set((key == Key::Tab && peek.is_none()).then_some(Peek::Tab));
+            self.show_status();
+        }
         match key {
             Key::space if shift => self.turn(-1),
             Key::j | Key::l | Key::space | Key::Down | Key::Right | Key::Page_Down => self.turn(1),
@@ -433,6 +514,7 @@ impl Reader {
                 let tenth = key.to_unicode().and_then(|c| c.to_digit(10)).unwrap_or(0);
                 self.jump_to(f64::from(tenth) / 10.0);
             }
+            Key::Tab => {}
             Key::t => self.show_contents(),
             Key::slash => {
                 self.layout.set_can_focus(false);
@@ -470,6 +552,58 @@ impl Reader {
         });
     }
 
+    /// The mouse moved over the page.
+    fn pointed(self: &Rc<Self>, x: f64, y: f64) {
+        // GTK also tells of it when something changes under a still pointer.
+        let before = self.pointer.replace(Some((x, y)));
+        if self.wanted.get() != Bar::Mouse || before.is_none_or(|before| before == (x, y)) {
+            return;
+        }
+        if let Some(Peek::Mouse(_)) = self.peek.replace(Some(Peek::Mouse(Instant::now()))) {
+            return;
+        }
+        self.show_status();
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local(Duration::from_millis(500), move || {
+            let Some(reader) = weak.upgrade() else { return glib::ControlFlow::Break };
+            match reader.peek.get() {
+                Some(Peek::Mouse(last)) => {
+                    let over = reader.pointer.get().is_some_and(|(_, y)| y > f64::from(reader.view.height()));
+                    if over || last.elapsed() < Duration::from_secs(3) {
+                        return glib::ControlFlow::Continue;
+                    }
+                    reader.peek.take();
+                    reader.show_status();
+                }
+                Some(Peek::Tab) | None => {}
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
+    /// Puts what can be done with the chosen text right under it, or over it when there is no room.
+    fn show_menu(&self) {
+        let (width, height) = (self.view.width(), self.view.height());
+        let [left, top, bottom] = self.chosen_at.get();
+        if !self.choosing.get() || width == 0 {
+            return self.menu.set_visible(false);
+        }
+        let keys = if assistant::chosen().is_some() {
+            tr("enter highlights · n note · e explains · t translates · c example · y copies")
+        } else {
+            tr("enter highlights · n note · y copies")
+        };
+        self.menu.set_markup(&hint(keys));
+        self.menu.set_visible(true);
+        // Measures count the margins.
+        self.menu.set_margin_start(0);
+        self.menu.set_margin_top(0);
+        let wide = self.menu.measure(gtk::Orientation::Horizontal, -1).1.min(width - 16);
+        let tall = self.menu.measure(gtk::Orientation::Vertical, wide).1;
+        self.menu.set_margin_start(left.min(width - wide - 8).max(8));
+        self.menu.set_margin_top(if bottom + 8 + tall <= height { bottom + 8 } else if top >= tall + 8 { top - tall - 8 } else { height - tall - 8 });
+    }
+
     fn stop_choosing(&self) {
         self.choosing.set(false);
         self.run("folha.unselect()", |_| {});
@@ -487,9 +621,20 @@ impl Reader {
             Key::e => return self.ask_ai(Question::Explain),
             Key::t => return self.ask_ai(Question::Translate),
             Key::c => return self.ask_ai(Question::Example),
+            Key::y => return self.copy(),
             _ => return,
         };
         self.run(&format!("folha.move({step}, {shift})"), |_| {});
+    }
+
+    fn copy(self: &Rc<Self>) {
+        let reader = self.clone();
+        self.run("folha.chosen()", move |chosen| {
+            let Some((_, _, text)) = chosen.and_then(|c| serde_json::from_str::<(u64, u64, String)>(&c).ok()) else { return };
+            reader.view.clipboard().set_text(&text);
+            reader.stop_choosing();
+            reader.say(tr("passage copied"));
+        });
     }
 
     fn highlight(self: &Rc<Self>, with_note: bool) {
@@ -518,7 +663,7 @@ impl Reader {
                         (reader.ask)(Ask::Note(chapter, offset));
                     }
                 }
-                Err(e) => reader.place.set_text(&t!("I couldn't save the highlight: {}", e)),
+                Err(e) => reader.say(&t!("I couldn't save the highlight: {}", e)),
             }
         });
     }
@@ -655,7 +800,7 @@ impl Reader {
         self.notice.replace(notice.to_owned());
         self.show_status();
         let (weak, notice) = (Rc::downgrade(self), notice.to_owned());
-        glib::timeout_add_local_once(std::time::Duration::from_secs(6), move || {
+        glib::timeout_add_local_once(Duration::from_secs(6), move || {
             let Some(reader) = weak.upgrade() else { return };
             if *reader.notice.borrow() == notice {
                 reader.notice.take();
@@ -769,14 +914,14 @@ impl Reader {
         self.panel.show_keys(tr("Keys"), tr("esc back"), &[
             ("Pages", &[("j  space", "next"), ("k", "previous"), ("J  K", "next and previous chapter"), ("0–9", "to a tenth of the book"), ("backspace", "back to before the jump")]),
             ("Go to", &[("t", "contents, with the pages of each chapter"), ("/", "search the book"), ("b", "bookmarks"), ("d", "highlights")]),
-            ("Keep", &[("m", "bookmark the page or remove it"), ("v", "pick a passage to highlight"), ("r", "chapter summary")]),
+            ("Keep", &[("m", "bookmark the page or remove it"), ("v", "pick a passage to highlight, or drag over it"), ("v y", "copy the passage"), ("r", "chapter summary")]),
             ("Understand", &understand),
-            ("Appearance", &[("a", "settings"), ("+  −", "text size"), ("z", "hide the footer or show it"), ("s", "time and pace in this book")]),
+            ("Appearance", &[("a", "settings"), ("+  −", "text size"), ("z", "hide the footer or show it"), ("tab", "show the reading bar"), ("s", "time and pace in this book")]),
             ("Leave", &[("esc", "home"), ("q", "quit")]),
         ]);
     }
 
-    fn toggle_mark(&self) {
+    fn toggle_mark(self: &Rc<Self>) {
         if self.loading.get() {
             return;
         }
@@ -794,7 +939,7 @@ impl Reader {
                 self.marks.replace(marks);
                 self.show_status();
             }
-            Err(e) => self.place.set_text(&t!("I couldn't save the bookmark: {}", e)),
+            Err(e) => self.say(&t!("I couldn't save the bookmark: {}", e)),
         }
     }
 
@@ -857,6 +1002,12 @@ impl Reader {
             }
         } else if let Some(link) = message["link"].as_str() {
             if message["note"] == true { self.show_links(Some(link)) } else { self.follow(link) }
+        } else if let Some(at) = message["at"].as_array() {
+            self.chosen_at.set(std::array::from_fn(|i| at.get(i).and_then(Value::as_f64).unwrap_or(0.0) as i32));
+            self.show_menu();
+        } else if let Some(picked) = message["picked"].as_bool() {
+            self.choosing.set(picked);
+            self.show_status();
         } else if let Some(word) = message["word"].as_str() {
             self.show_dictionary(word);
         } else if let (Some(page), Some(pages)) = (message["page"].as_u64(), message["pages"].as_u64()) {
@@ -954,26 +1105,38 @@ impl Reader {
             self.marks.borrow().iter().any(|m| m.chapter == chapter && (page.start..page.end).contains(&m.offset));
         self.ribbon.set_visible(marked);
         // It keeps its room, or the text would move.
-        let shown = !self.clean.get() || self.choosing.get() || !self.notice.borrow().is_empty();
+        let telling = self.choosing.get() || !self.notice.borrow().is_empty();
+        let shown = !self.clean.get() || telling || self.peek.get().is_some();
+        let bar = !telling && (self.wanted.get() == Bar::Always || self.peek.get().is_some());
         let opacity = if shown { 1.0 } else { 0.0 };
         self.ruler.set_opacity(opacity);
         self.footer.set_opacity(opacity);
+        // Out of sight, a click there does nothing.
+        self.ruler.set_can_target(shown);
+        self.footer.set_can_target(shown);
+        // The place can't be clicked.
+        let keys = bar || self.choosing.get();
+        self.bar.set_visible(keys);
+        self.place.set_visible(!keys);
+        self.show_menu();
         self.status.set_text(&page.status);
-        self.left.set_visible(!self.choosing.get());
+        self.left.set_visible(!keys);
         self.left.set_text(&self.time_left.get().map_or(String::new(), |left| t!("~{} left", stats::duration(left.max(60.0)))));
         if self.choosing.get() {
             self.status.set_text("");
-            self.place.set_markup(&hint(if assistant::chosen().is_some() {
-                tr("j k choose · J K extend · enter highlights · n note · e explains · t translates · c example")
-            } else {
-                tr("j k choose · J K extend · enter highlights · n note")
-            }));
+            self.bar.set_markup(&hint(tr("j k choose · J K extend · esc back")));
         } else if !self.notice.borrow().is_empty() {
             self.place.set_text(&self.notice.borrow());
         } else if page.section.is_empty() {
             self.place.set_text(&self.book.borrow().title);
         } else {
             self.place.set_text(&page.section);
+        }
+        if bar {
+            // The padding, the space between the two, and the numbers.
+            let room = self.layout.width() - 48 - 28 - self.status.measure(gtk::Orientation::Horizontal, -1).1;
+            let fits = |text: &str| self.bar.create_pango_layout(Some(text)).pixel_size().0 <= room;
+            self.bar.set_markup(&hint(&fit(tr("t contents · / search · v highlight · w dictionary · f notes · m bookmark · r summary · a settings · ? keys · esc back"), fits)));
         }
     }
 
@@ -1100,4 +1263,15 @@ fn dress(view: &WebView, theme: &Theme, settings: &Settings) {
         &[],
         &[],
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_narrow_bar_keeps_the_essential() {
+        let bar = "t contents · / search · v highlight · w dictionary · f notes · m bookmark · r summary · a settings · ? keys · esc back";
+        assert_eq!(super::fit(bar, |_| true), bar);
+        assert_eq!(super::fit(bar, |text| text.len() < 60), "t contents · / search · v highlight · ? keys · esc back");
+        assert_eq!(super::fit(bar, |_| false), "t contents · v highlight · ? keys · esc back");
+    }
 }

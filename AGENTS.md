@@ -32,9 +32,9 @@ Several people or agents can work together: each in their own worktree, with sma
 - In the interface, `"Courier Prime", monospace`. On Pedro's computer fontconfig replaces it with JetBrains Mono, and that was his choice: don't remove the `monospace`. In the book, the chosen font.
 - Focus is an inverted block. The chosen option appears `[like this]`.
 - What can't be undone asks first, with `confirm.rs`: it shows what would be lost, the button names the action and the focus starts on the safe one. What the same key undoes, like a bookmark, doesn't ask.
-- Footers show only keys that work there (`hint` makes the key bold). Every reading key appears in `?`.
+- Footers show only keys that work there. `hint` makes each key a link, and `panel::foot` makes the links press it (`App::press`), so a footer is also the buttons of its screen. Every reading key appears in `?`.
 - The ruler is the book to scale, and a table of contents' dots tie the name to the number.
-- Everything works from the keyboard, in half and quarter tiles, in light and dark themes.
+- Everything works from the keyboard and with the mouse, and each screen says what can be done in it, in half and quarter tiles, in light and dark themes.
 - Nothing blocks the interface: heavy work goes in `gio::spawn_blocking`, as in `shelf::load_cover`.
 
 ## Code rules

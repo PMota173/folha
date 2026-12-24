@@ -6,7 +6,7 @@ use gtk4::{self as gtk, glib, prelude::*};
 
 use crate::{
     lang::tr,
-    panel::{header, hint, label},
+    panel::{clickable, foot, header, hint},
     epub::Part,
     pen::{Canvas, Pattern, Pen, Side},
     poster::{days_in, plural},
@@ -240,13 +240,14 @@ impl Time {
             .orientation(gtk::Orientation::Vertical).css_classes(["screen", "panel"]).visible(false).build();
         let (top, name, tabs) = header("");
         tabs.set_use_markup(true);
+        clickable(&tabs);
         let canvas = Canvas::new(-1, 420);
         canvas.set_vexpand(true);
         canvas.set_focusable(true);
         canvas.set_accessible_role(gtk::AccessibleRole::Img);
         widget.append(&top);
         widget.append(&canvas);
-        let hint = label("", "status");
+        let hint = foot("status");
         widget.append(&hint);
         let time = Rc::new(Time { widget, name, tabs, canvas, facts: RefCell::default(), piece: Cell::new(0), hint, of_book: Cell::new(false) });
         let weak = Rc::downgrade(&time);
@@ -289,7 +290,7 @@ impl Time {
         self.piece.set(0);
         let name = report::period_name(period);
         self.name.set_text(&(name[..1].to_uppercase() + &name[1..]));
-        let tab = |name: &str, key: &str, on: bool| if on { format!("<b>[{name}]</b>") } else { format!("<b>{key}</b> {name}") };
+        let tab = |name: &str, key: &str, on: bool| if on { format!("<b>[{name}]</b>") } else { format!("<a href='{key}'><b>{key}</b> {name}</a>") };
         self.tabs.set_markup(&[
             tab(tr("month"), "m", matches!(period, Period::Month(..))),
             tab(tr("year"), "a", matches!(period, Period::Year(_))),

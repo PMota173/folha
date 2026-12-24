@@ -13,16 +13,103 @@ pub fn label(text: &str, class: &str) -> gtk::Label {
         .build()
 }
 
+/// Asks the window to act as if a key was pressed, or an option chosen: see `App::press`.
+fn press(widget: &impl IsA<gtk::Widget>, names: &[&str]) {
+    let (widget, names) = (widget.clone().upcast::<gtk::Widget>(), names.iter().map(|name| name.to_variant()).collect::<Vec<_>>());
+    // After the click is over: the answer may rewrite the very label that was clicked.
+    glib::idle_add_local_once(move || {
+        for name in names {
+            _ = widget.activate_action("win.press", Some(&name));
+        }
+    });
+}
+
+/// Makes the links of a label work as keys.
+pub fn clickable(label: &gtk::Label) {
+    // They have keys, so Tab doesn't need to stop at them.
+    label.set_can_focus(false);
+    label.connect_activate_link(|label, name| {
+        press(label, &[name]);
+        glib::Propagation::Stop
+    });
+}
+
+/// A line for `hint`, whose keys can also be clicked. It wraps, so that all of them are always in sight.
+pub fn foot(class: &str) -> gtk::Label {
+    let foot = label("", class);
+    foot.set_ellipsize(gtk::pango::EllipsizeMode::None);
+    foot.set_wrap(true);
+    clickable(&foot);
+    // CSS would underline every link of the line, and not only the one under the mouse.
+    let motion = gtk::EventControllerMotion::new();
+    motion.connect_motion(|motion, x, y| {
+        let Some(foot) = motion.widget().and_downcast::<gtk::Label>() else { return };
+        let (from_x, from_y) = foot.layout_offsets();
+        let scale = f64::from(gtk::pango::SCALE);
+        let (inside, at, _) = foot.layout().xy_to_index(((x - f64::from(from_x)) * scale) as i32, ((y - f64::from(from_y)) * scale) as i32);
+        underline(&foot, (inside && foot.current_uri().is_some()).then_some(at as usize));
+    });
+    motion.connect_leave(|motion| {
+        motion.widget().and_downcast::<gtk::Label>().inspect(|foot| underline(foot, None));
+    });
+    foot.add_controller(motion);
+    foot
+}
+
+/// Underlines the part of a hint around a byte of its text.
+fn underline(foot: &gtk::Label, at: Option<usize>) {
+    let text = foot.text();
+    let part = at.filter(|at| text.is_char_boundary(*at)).map(|at| {
+        let from = text[..at].rfind(" · ").map_or(0, |i| i + " · ".len());
+        (from as u32, text[at..].find(" · ").map_or(text.len(), |i| at + i) as u32)
+    });
+    let now = foot.attributes().and_then(|attributes| attributes.attributes().first().map(|line| (line.start_index(), line.end_index())));
+    if part == now {
+        return;
+    }
+    let attributes = part.map(|(from, to)| {
+        let mut line = gtk::pango::AttrInt::new_underline(gtk::pango::Underline::Single);
+        line.set_start_index(from);
+        line.set_end_index(to);
+        let attributes = gtk::pango::AttrList::new();
+        attributes.insert(line);
+        attributes
+    });
+    foot.set_attributes(attributes.as_ref());
+}
+
+/// The key with this name in a hint or in the list of keys.
+pub fn key_named(name: &str) -> Option<gdk::Key> {
+    let name = match name {
+        "enter" => "Return",
+        "esc" => "Escape",
+        "backspace" => "BackSpace",
+        "tab" => "Tab",
+        "space" | "espaço" | "espacio" => "space",
+        "←" => "Left",
+        "→" => "Right",
+        "↑" => "Up",
+        "↓" => "Down",
+        "/" => "slash",
+        "?" => "question",
+        "+" => "plus",
+        "−" => "minus",
+        _ if name.len() == 1 && name.chars().all(|c| c.is_ascii_alphabetic()) => name,
+        _ => return None,
+    };
+    gdk::Key::from_name(name)
+}
+
 /// A line of keys at the foot of a screen, in the chosen language.
 pub fn named_hint(text: &'static str) -> gtk::Label {
-    let label = label("", "status");
+    let label = foot("status");
     follow(&label, move |label| label.set_markup(&hint(tr(text))));
     label
 }
 
-/// Marks the keys in a hint like "enter opens · j k choose", and leaves the words quieter.
+/// Marks the keys in a hint like "enter opens · j k choose", and leaves the words quieter. Each key is a link for `foot`.
 pub fn hint(text: &str) -> String {
-    const NAMES: [&str; 10] = ["enter", "shift", "esc", "backspace", "/", "←", "→", "↑", "↓", "?"];
+    const NAMES: [&str; 11] = ["enter", "shift", "esc", "tab", "backspace", "/", "←", "→", "↑", "↓", "?"];
     let is_key = |word: &str| NAMES.contains(&word) || (word.len() == 1 && word.chars().all(|c| c.is_ascii_alphabetic()));
     let part = |part: &str| {
         let words: Vec<_> = part.split(' ').collect();
@@ -30,11 +117,16 @@ pub fn hint(text: &str) -> String {
         // In Portuguese and Spanish these are words too: "a nota mudou enquanto eu salvava".
         let sentence = keys == 1 && ["a", "e", "o", "y"].contains(&words[0]) && words.len() > 4;
         let keys = if sentence { 0 } else { keys };
-        let [keys, words] = [&words[..keys], &words[keys..]].map(|words| glib::markup_escape_text(&words.join(" ")));
-        match (keys.is_empty(), words.is_empty()) {
-            (true, _) => format!("<span alpha='65%'>{words}</span>"),
-            (_, true) => format!("<b>{keys}</b>"),
-            _ => format!("<b>{keys}</b> <span alpha='65%'>{words}</span>"),
+        let (keys, words) = words.split_at(keys);
+        // A key stays on the line of what it does.
+        let said = glib::markup_escape_text(&words.join(if keys.is_empty() { " " } else { "\u{a0}" }));
+        let said = if said.is_empty() { String::new() } else { format!("<span alpha='65%'>{said}</span>") };
+        match keys {
+            [] => said,
+            [key] => format!("<a href='{key}'><b>{key}</b>{}{said}</a>", if said.is_empty() { "" } else { "\u{a0}" }),
+            // Two at once can't be clicked.
+            ["shift", ..] => format!("<b>{}</b>\u{a0}{said}", keys.join("\u{a0}")),
+            _ => format!("{}\u{a0}{said}", keys.iter().map(|key| format!("<a href='{key}'><b>{key}</b></a>")).collect::<Vec<_>>().join("\u{a0}")),
         }
     };
     text.split(" · ").map(part).collect::<Vec<_>>().join("<span alpha='40%'> · </span>")
@@ -52,10 +144,29 @@ pub fn leader() -> Canvas {
 /// A key as it is on the keyboard. Two spaces separate keys that do the same, and one the keys of a sequence.
 fn caps(keys: &str) -> gtk::Box {
     let caps = gtk::Box::builder().spacing(6).valign(gtk::Align::Start).build();
-    for key in keys.split(' ').filter(|key| !key.is_empty()) {
-        caps.append(&label(key, "cap"));
+    for keys in keys.split("  ") {
+        let first = keys.split(' ').next().unwrap_or(keys);
+        for key in keys.split(' ') {
+            let cap = label(key, "cap");
+            press_on_click(&cap, first);
+            caps.append(&cap);
+        }
     }
     caps
+}
+
+/// Leaves the list of keys and presses one of them.
+fn press_on_click(widget: &impl IsA<gtk::Widget>, key: &str) {
+    if key_named(key).is_none() {
+        return;
+    }
+    let (click, key) = (gtk::GestureClick::new(), key.to_owned());
+    click.connect_released(move |click, _, _, _| {
+        click.widget().inspect(|widget| press(widget, &["esc", &key]));
+    });
+    widget.add_controller(click);
+    widget.add_css_class("press");
+    widget.set_cursor_from_name(Some("pointer"));
 }
 
 /// How much of a progress bar to fill. GTK draws an empty one several times thicker, and refuses more than 1.
@@ -171,7 +282,7 @@ impl Panel {
         nothing.set_ellipsize(gtk::pango::EllipsizeMode::None);
         nothing.set_wrap(true);
         let rows = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
-        let hint = label("", "status");
+        let hint = foot("status");
         widget.append(&header);
         widget.append(&search);
         widget.append(&rows);
@@ -223,6 +334,11 @@ impl Panel {
         self.heads.replace(Some(Box::new(head)));
     }
 
+    /// One click only takes the row, and two open it.
+    pub fn open_on_double_click(&self) {
+        self.list.set_activate_on_single_click(false);
+    }
+
     /// Hears of the rows with a body of their own that get the focus.
     pub fn connect_focused(&self, focused: impl Fn(usize) + 'static) {
         self.focused.replace(Some(Box::new(focused)));
@@ -266,6 +382,7 @@ impl Panel {
             let line = gtk::Box::builder().spacing(24).margin_start(24 * row.depth.min(8) as i32).build();
             let text = label("", "text");
             text.set_markup(&row.text);
+            clickable(&text);
             text.set_hexpand(row.pages.is_none());
             line.append(&text);
             if let Some(pages) = row.pages {
@@ -399,6 +516,7 @@ impl Panel {
                 action.set_ellipsize(gtk::pango::EllipsizeMode::None);
                 action.set_wrap(true);
                 action.set_max_width_chars(34);
+                press_on_click(&action, tr(keys).split(' ').next().unwrap_or_default());
                 grid.attach(&caps(tr(keys)), 0, i as i32 + 1, 1, 1);
                 grid.attach(&action, 1, i as i32 + 1, 1, 1);
             }
@@ -485,9 +603,13 @@ mod tests {
 
     #[test]
     fn tells_the_keys_of_a_hint_from_its_words() {
-        assert_eq!(hint("j k choose"), "<b>j k</b> <span alpha='65%'>choose</span>");
-        assert_eq!(hint("← → books").matches("<b>← →</b>").count(), 1);
+        assert_eq!(hint("esc back"), "<a href='esc'><b>esc</b>\u{a0}<span alpha='65%'>back</span></a>");
+        assert_eq!(hint("← → books").matches("<a href=").count(), 2);
+        assert!(!hint("shift enter new line").contains("<a "));
         assert_eq!(hint("square = page · esc back").matches("<b>").count(), 1);
+        for part in ["enter", "esc", "tab", "backspace", "/", "?", "←", "→", "↑", "↓", "J", "espaço", "+", "−"] {
+            assert!(key_named(part).is_some(), "{part}");
+        }
         assert!(!hint("a página não abriu porque o site respondeu com <erro>").contains("<b>"));
     }
 }

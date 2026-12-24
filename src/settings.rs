@@ -13,7 +13,7 @@ struct Choice {
     default: usize,
 }
 
-const CHOICES: [Choice; 10] = [
+const CHOICES: [Choice; 11] = [
     Choice {
         key: "font",
         name: "Font",
@@ -52,6 +52,8 @@ const CHOICES: [Choice; 10] = [
     // See `ink` in `reader.js`.
     Choice { key: "figures", name: "Figures", options: &[("in the theme's ink", "ink"), ("in color", "color")], default: 0 },
     Choice { key: "footer", name: "Footer", options: &[("shown", ""), ("hidden", "")], default: 0 },
+    // What can be done, under the page. See `show_status` in `reader.rs`.
+    Choice { key: "bar", name: "Reading bar", options: &[("always", ""), ("when the mouse moves", ""), ("only with tab", "")], default: 0 },
     // In the order of the words in `lang`.
     Choice { key: "language", name: "Language", options: &[("English", ""), ("Português", ""), ("Español", "")], default: 0 },
     // For the dictionary and the AI. The codes are the dictionaries'.
@@ -67,8 +69,9 @@ const CHOICES: [Choice; 10] = [
 
 pub const SIZE: usize = 1;
 pub const FOOTER: usize = 6;
-const LANGUAGE: usize = 7;
-const TRANSLATION: usize = 8;
+const BAR: usize = 7;
+const LANGUAGE: usize = 8;
+const TRANSLATION: usize = 9;
 /// The row of the books folder: the theme comes before the choices, and it comes after them.
 pub const BOOKS: usize = CHOICES.len() + 1;
 pub const NOTES: usize = BOOKS + 1;
@@ -76,6 +79,14 @@ pub const DICTIONARIES: usize = NOTES + 1;
 pub const QUESTIONS: usize = DICTIONARIES + 1;
 pub const ASSISTANT: usize = QUESTIONS + 1;
 pub const SET_UP: usize = ASSISTANT + 1;
+
+/// When the reading bar is in sight.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Bar {
+    Always,
+    Mouse,
+    Tab,
+}
 
 /// The chosen option of each choice.
 #[derive(Clone, Copy, PartialEq)]
@@ -109,6 +120,10 @@ impl Settings {
     /// Whether the ruler and the status line are out of sight.
     pub fn hides_footer(&self) -> bool {
         self.0[FOOTER] == 1
+    }
+
+    pub fn bar(&self) -> Bar {
+        [Bar::Always, Bar::Mouse, Bar::Tab][self.0[BAR]]
     }
 
     /// Name and current option of each choice.

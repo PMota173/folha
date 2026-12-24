@@ -7,7 +7,7 @@ use gtk4::{self as gtk, glib, prelude::*};
 
 use crate::{
     lang::tr,
-    panel::{Panel, Row, label},
+    panel::{Panel, Row, foot, hint, label},
     pen::Canvas,
     poster::plural,
     report,
@@ -37,6 +37,8 @@ pub struct Quotes {
     rulers: RefCell<Vec<Canvas>>,
     /// Each passage and its margin, one beside the other or one over the other.
     pairs: RefCell<Vec<gtk::Box>>,
+    /// What can be done with each passage, in sight only on the chosen one.
+    keys: RefCell<Vec<gtk::Label>>,
     narrow: Cell<bool>,
     chosen: Cell<usize>,
 }
@@ -50,6 +52,7 @@ impl Quotes {
         panel.connect_focused(move |row| {
             let Some(quotes) = weak.upgrade() else { return };
             quotes.chosen.set(row);
+            quotes.keys.borrow().iter().enumerate().for_each(|(i, keys)| keys.set_visible(i == row));
             quotes.rulers.borrow().iter().for_each(|ruler| ruler.queue_draw());
         });
         // Unseen: it only hears of the window's width.
@@ -69,6 +72,7 @@ impl Quotes {
     pub fn rows(&self, books: Vec<Book>) -> Vec<Row> {
         self.rulers.take();
         self.pairs.take();
+        self.keys.take();
         let rows = books.iter().enumerate().flat_map(|(i, book)| {
             // Two books may have the same title.
             book.highlights.iter().map(move |highlight| Row { body: Some(self.passage(highlight)), section: i.to_string(), ..Row::default() })
@@ -104,6 +108,11 @@ impl Quotes {
         let left = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
         left.append(&text);
         left.append(&label(&about, "source"));
+        let keys = foot("keys");
+        keys.set_markup(&hint(tr("enter opens · n note · y copies · o sends to notes · x deletes")));
+        keys.set_visible(false);
+        left.append(&keys);
+        self.keys.borrow_mut().push(keys);
 
         let pair = gtk::Box::builder().spacing(32).hexpand(true).build();
         pair.append(&left);
