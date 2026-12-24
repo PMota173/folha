@@ -5,7 +5,7 @@
 # folha
 
 **An EPUB reader for Linux that you drive from the keyboard.**<br>
-It uses two colors, taken from your [Omarchy](https://omarchy.org) theme.
+It uses two colors. Pick one of 13 themes, make your own, or let it follow the system. On [Omarchy](https://omarchy.org) it changes along with your theme.
 
 ![Rust](https://img.shields.io/badge/Rust-2024-222?logo=rust&logoColor=white)
 ![GTK](https://img.shields.io/badge/GTK-4.18+-222?logo=gtk&logoColor=white)
@@ -25,7 +25,12 @@ Your books stand on a shelf. The longer a book is, the thicker its spine, and a 
 
 ## Themes
 
-folha reads the current Omarchy theme and changes along with it, including the covers and the pictures inside the books. Without Omarchy it uses the Tokyo Night colors.
+Press `a` and then `enter` to see the themes. Covers and the pictures inside the books take the theme's colors too. The automatic one follows your Omarchy theme or, on other desktops, the light or dark mode. For your own, write two colors in `~/.config/folha/theme.toml`:
+
+```toml
+background = "#203020"
+foreground = "#ffe0a0"
+```
 
 <img src="docs/themes.png" alt="The same shelf in six themes, dark and light">
 

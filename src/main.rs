@@ -25,50 +25,85 @@ mod shelf;
 mod state;
 mod stats;
 mod theme;
+mod themes;
 mod time;
 mod vault;
 
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
 use app::App;
-use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
-use theme::Theme;
+use gtk4::{self as gtk, gio, glib, prelude::*};
 
 const APP_ID: &str = "dev.pmota.folha";
 
-/// Colors the window now and again whenever the Omarchy theme changes.
+/// Colors the window now and again whenever the theme in use changes: Omarchy's, the system's or the reader's own.
 fn follow_theme(gtk_app: &gtk::Application, current: Rc<RefCell<Option<Rc<App>>>>) {
-    let provider = gtk::CssProvider::new();
-    pen::set_theme(&Theme::load());
-    provider.load_from_string(&Theme::load().window_css());
-    // Above the user's gtk.css, where Omarchy asks for a blur that terminals don't have.
-    if let Some(display) = gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_USER + 1);
-    }
-    let folder = gio::File::for_path(theme::dir());
-    let Ok(monitor) = folder.monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) else {
-        return;
-    };
+    theme::set_dark(gtk::Settings::default().is_some_and(|settings| settings.is_gtk_application_prefer_dark_theme()));
+    theme::restore();
+    theme::paint();
     let pending = Rc::new(Cell::new(false));
-    monitor.connect_changed(move |_, _, _, _| {
+    let changed = Rc::new(move || {
         // One switch fires many events; read the theme once they settle.
         if pending.replace(true) {
             return;
         }
-        let (pending, current, provider) = (pending.clone(), current.clone(), provider.clone());
+        let (pending, current) = (pending.clone(), current.clone());
         glib::timeout_add_local_once(Duration::from_millis(200), move || {
             pending.set(false);
-            pen::set_theme(&Theme::load());
-            provider.load_from_string(&Theme::load().window_css());
+            theme::paint();
             if let Some(app) = &*current.borrow() {
                 app.theme_changed();
             }
         });
     });
-    // The monitor stops when dropped, so it lives as long as the app.
-    gtk_app.connect_shutdown(move |_| {
+    let (flags, never) = (gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE);
+    let monitors = [
+        gio::File::for_path(theme::dir()).monitor_directory(flags, never),
+        gio::File::for_path(theme::own()).monitor_file(flags, never),
+    ];
+    let monitors: Vec<_> = monitors.into_iter().flatten().collect();
+    for monitor in &monitors {
+        let changed = changed.clone();
+        monitor.connect_changed(move |_, _, _, _| changed());
+    }
+    glib::spawn_future_local(follow_system(changed));
+    // The monitors stop when dropped, so they live as long as the app.
+    gtk_app.connect_shutdown(move |_| monitors.iter().for_each(|monitor| {
         monitor.cancel();
+    }));
+}
+
+/// Asks the desktop whether it is in dark mode, and hears when that changes. GNOME, KDE and others answer.
+async fn follow_system(changed: Rc<impl Fn() + 'static>) {
+    const WHAT: (&str, &str) = ("org.freedesktop.appearance", "color-scheme");
+    fn is_dark(answer: glib::Variant) -> bool {
+        let mut value = answer;
+        while value.is_type(glib::VariantTy::VARIANT) {
+            value = value.child_value(0);
+        }
+        value.get::<u32>() == Some(1)
+    }
+    let portal = gio::DBusProxy::for_bus_future(
+        gio::BusType::Session, gio::DBusProxyFlags::DO_NOT_LOAD_PROPERTIES, None,
+        "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings",
+    );
+    let Ok(portal) = portal.await else { return };
+    let again = changed.clone();
+    // The typed way asks for closures that can go to other threads.
+    portal.connect_local("g-signal", false, move |values| {
+        let news = values[3].get::<glib::Variant>().ok()?;
+        if values[2].get() == Ok("SettingChanged") && news.child_value(0).str() == Some(WHAT.0) && news.child_value(1).str() == Some(WHAT.1) {
+            theme::set_dark(is_dark(news.child_value(2)));
+            again();
+        }
+        None
     });
+    if let Ok(answer) = portal.call_future("Read", Some(&WHAT.to_variant()), gio::DBusCallFlags::NONE, 2000).await {
+        theme::set_dark(is_dark(answer.child_value(0)));
+        changed();
+    }
+    // It goes on listening as long as the app is open.
+    std::mem::forget(portal);
 }
 
 fn main() -> glib::ExitCode {

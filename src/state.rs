@@ -153,6 +153,11 @@ impl State {
         self.0["settings"][name].as_u64().map(|value| value as usize)
     }
 
+    /// A setting saved by name, where the order of the options may change.
+    pub fn name(&self, name: &str) -> Option<&str> {
+        self.0["settings"][name].as_str()
+    }
+
     /// Files read before, which may live outside the library.
     pub fn paths(&self) -> Vec<PathBuf> {
         let positions = self.0["positions"].as_object();
@@ -212,10 +217,10 @@ pub fn save_summary(file: &Path, key: &str, summary: &Summary) -> io::Result<()>
     write(file, &state)
 }
 
-pub fn save_setting(file: &Path, name: &str, value: usize) -> io::Result<()> {
+pub fn save_setting(file: &Path, name: &str, value: impl Into<Value>) -> io::Result<()> {
     let State(mut state) = load(file)?;
     ensure_object(&mut state, "settings");
-    state["settings"][name] = json!(value);
+    state["settings"][name] = value.into();
     write(file, &state)
 }
 

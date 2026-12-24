@@ -10,13 +10,14 @@ use crate::{
     epub::{self, Epub},
     library::{self, Entry},
     panel::{self, label, named},
-    pen::Canvas,
+    pen::{Canvas, Pen},
     poster::plural,
     report,
     ruler::{self, Block},
     shelf::{Item, Shelf},
     state::State,
     stats::{self, Period, Reading},
+    theme::Theme,
 };
 
 /// Below this the drawers show only their names.
@@ -48,6 +49,23 @@ pub struct Facts {
     pub readings: Vec<Reading>,
     pub settings: String,
     pub is_article: Vec<bool>,
+}
+
+/// What the themes are shown with: the reader's own shelf and the book in hand.
+pub struct Sample {
+    pub path: Option<PathBuf>,
+    pub title: String,
+    pub percent: f64,
+    pub blocks: Rc<Vec<Block>>,
+    pub shelf: Box<Shown>,
+}
+
+type Shown = dyn Fn(&Pen, Option<(&gdk::Texture, &Theme)>, f32, f32);
+
+impl Default for Sample {
+    fn default() -> Self {
+        Sample { path: None, title: String::new(), percent: 0.0, blocks: Rc::default(), shelf: Box::new(|_, _, _, _| ()) }
+    }
 }
 
 struct Drawer {
@@ -222,7 +240,7 @@ impl Home {
             if highlights > 0 { t!("{} saved", highlights) } else { tr("none yet").into() },
             if time > 0.0 { t!("{} this month", stats::duration(time)) } else { tr("nothing this month").into() },
             tr("paste a link").into(),
-            tr("type and margins").into(),
+            tr("theme and type").into(),
         ];
         for (drawer, detail) in self.drawers.iter().zip(&details) {
             drawer.detail.set_text(detail);
@@ -286,6 +304,15 @@ impl Home {
             plural(facts.state.highlights(&entry.key).len(), tr("highlight"), tr("highlights")),
         ];
         (self.chapters(&entry.path), done.into_iter().flatten().collect::<Vec<_>>().join(" · "))
+    }
+
+    pub fn sample(&self) -> Sample {
+        let Some(item) = self.shelf.item(0).filter(|item| !item.article) else { return Sample::default() };
+        let shelf = self.shelf.clone();
+        Sample {
+            title: item.title, percent: item.percent.unwrap_or(0.0), blocks: self.chapters(&item.path), path: Some(item.path),
+            shelf: Box::new(move |pen, cover, width, height| shelf.draw_in(pen, cover, width, height)),
+        }
     }
 
     fn open(&self, i: usize) {
@@ -424,7 +451,7 @@ impl Home {
                 self.write_text("");
             }
             _ => {
-                self.write(tr("Type and margins"), "", &facts.settings, "");
+                self.write(tr("Theme, type and margins"), "", &facts.settings, "");
                 self.write_text("");
             }
         }

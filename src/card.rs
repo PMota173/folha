@@ -4,7 +4,7 @@ use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc};
 
 use gtk4::{self as gtk, gdk, prelude::*};
 
-use crate::{library::Entry, panel::label, pen::Canvas, ruler::{self, Block}, shelf::{ABOVE, SHADOW, cover_width, draw_face, draw_ribbon, load_cover}};
+use crate::{library::Entry, panel::label, pen::Canvas, ruler::{self, Block}, theme::Theme, shelf::{ABOVE, SHADOW, cover_width, draw_face, draw_ribbon, load_cover}};
 
 const WIDTH: i32 = 340;
 const COVER: i32 = 420;
@@ -91,7 +91,7 @@ impl Card {
         self.loading.set(true);
         let weak = Rc::downgrade(self);
         let from = path.clone();
-        load_cover(&from, WIDTH - SHADOW as i32, COVER, move |cover| {
+        load_cover(&from, Theme::load(), WIDTH - SHADOW as i32, COVER, move |cover| {
             let Some(card) = weak.upgrade() else { return };
             card.loading.set(false);
             if card.wants(&path) {

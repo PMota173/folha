@@ -1,0 +1,299 @@
+//! Choosing a theme: each one is a book on the shelf, in its own colors, and the one in hand opens to show the app.
+
+use std::{cell::{Cell, RefCell}, rc::{Rc, Weak}};
+
+use gtk4::{self as gtk, gdk, glib, graphene, prelude::*};
+
+use crate::{
+    home::Sample,
+    lang::tr,
+    panel::{self, header, label},
+    pen::{Canvas, Pattern, Pen, Side},
+    ruler,
+    shelf::{BOARD, draw_board, load_cover},
+    theme::{self, Theme},
+};
+
+const SPINE: f32 = 46.0;
+const GAP: f32 = 5.0;
+/// Widest an open one gets, and its height for each unit of width.
+const OPEN: f32 = 768.0;
+const SHAPE: f32 = 0.62;
+const EDGE: f32 = 28.0;
+/// Room under the books for the board and the name.
+const UNDER: f32 = BOARD as f32 + 70.0;
+/// Time the way to the next one falls to a third in, in microseconds.
+const PACE: f32 = 65_000.0;
+const COATS: [Option<Pattern>; 5] = [Some(Pattern::Hatch), Some(Pattern::Dots), Some(Pattern::Columns), None, Some(Pattern::Lines)];
+
+pub struct Picker {
+    pub widget: gtk::Box,
+    canvas: Canvas,
+    hint: gtk::Label,
+    themes: RefCell<Vec<Theme>>,
+    /// The one in hand, and where the shelf is on its way to it.
+    chosen: Cell<usize>,
+    at: Cell<f32>,
+    moving: Cell<bool>,
+    /// The one in use when the shelf was opened.
+    before: Cell<usize>,
+    sample: RefCell<Sample>,
+    /// In black and white, to take any theme's colors.
+    cover: RefCell<Option<gdk::Texture>>,
+    done: Box<dyn Fn()>,
+}
+
+impl Picker {
+    /// `done` is called when one is kept with the mouse.
+    pub fn new(done: impl Fn() + 'static) -> Rc<Self> {
+        let widget = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["panel", "themes"]).visible(false).build();
+        let canvas = Canvas::new(-1, 160);
+        canvas.set_vexpand(true);
+        canvas.set_overflow(gtk::Overflow::Hidden);
+        let hint = label("", "status");
+        widget.append(&header("Theme").0);
+        widget.append(&canvas);
+        widget.append(&hint);
+        let picker = Rc::new(Picker {
+            widget, canvas, hint,
+            themes: RefCell::default(),
+            chosen: Cell::new(0),
+            at: Cell::new(0.0),
+            moving: Cell::new(false),
+            before: Cell::new(0),
+            sample: RefCell::default(),
+            cover: RefCell::default(),
+            done: Box::new(done),
+        });
+        let weak = Rc::downgrade(&picker);
+        picker.canvas.set_draw(move |pen, width, height| {
+            weak.upgrade().inspect(|picker| picker.draw(pen, width, height));
+        });
+        let click = gtk::GestureClick::new();
+        let weak = Rc::downgrade(&picker);
+        click.connect_released(move |_, _, x, _| {
+            let Some(picker) = weak.upgrade() else { return };
+            let (width, height) = (picker.canvas.width() as f32, picker.canvas.height() as f32);
+            let places = places(picker.at.get(), theme::NAMES.len(), width, open_size(width, height).0);
+            let hit = places.iter().position(|(from, wide)| (*from..from + wide + GAP).contains(&(x as f32)));
+            match hit {
+                Some(i) if i == picker.chosen.get() => (picker.done)(),
+                Some(i) => picker.go(i),
+                None => {}
+            }
+        });
+        picker.canvas.add_controller(click);
+        picker
+    }
+
+    pub fn show(self: &Rc<Self>, sample: Sample) {
+        self.read_again();
+        let chosen = theme::chosen();
+        self.before.set(chosen);
+        self.at.set(chosen as f32);
+        self.cover.take();
+        if let Some(path) = &sample.path {
+            let weak = Rc::downgrade(self);
+            load_cover(path, Theme::plain(), -1, (OPEN * SHAPE / 2.0) as i32, move |cover| {
+                weak.upgrade().inspect(|picker| {
+                    picker.cover.replace(cover);
+                    picker.canvas.queue_draw();
+                });
+            });
+        }
+        self.sample.replace(sample);
+        self.hint.set_markup(&panel::hint(tr("← → choose · enter keeps it · esc back")));
+        self.widget.set_visible(true);
+        self.go(chosen);
+    }
+
+    /// The ones that aren't fixed may have other colors now.
+    pub fn read_again(&self) {
+        self.themes.replace(theme::NAMES.iter().map(|name| Theme::named(name)).collect());
+        self.canvas.queue_draw();
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.widget.is_visible()
+    }
+
+    pub fn step(self: &Rc<Self>, step: isize) {
+        self.go(self.chosen.get().saturating_add_signed(step).min(theme::NAMES.len() - 1));
+    }
+
+    /// Back to the one in use before.
+    pub fn give_up(&self) {
+        theme::choose(self.before.get());
+        theme::paint();
+    }
+
+    pub fn before(&self) -> usize {
+        self.before.get()
+    }
+
+    pub fn say(&self, text: &str) {
+        self.hint.set_text(text);
+    }
+
+    /// The whole app wears each one on the way.
+    fn go(self: &Rc<Self>, i: usize) {
+        self.chosen.set(i);
+        theme::choose(i);
+        theme::paint();
+        self.canvas.update_property(&[gtk::accessible::Property::Label(&format!("{} {}", self.name(), theme::about(i)))]);
+        if !self.canvas.settings().is_gtk_enable_animations() || !self.canvas.is_mapped() {
+            self.at.set(i as f32);
+            return self.canvas.queue_draw();
+        }
+        if self.moving.replace(true) {
+            return;
+        }
+        let (weak, last): (Weak<Self>, _) = (Rc::downgrade(self), Cell::new(None));
+        self.canvas.add_tick_callback(move |canvas, clock| {
+            let Some(picker) = weak.upgrade() else { return glib::ControlFlow::Break };
+            let now = clock.frame_time();
+            let passed = (now - last.replace(Some(now)).unwrap_or(now)) as f32;
+            let (at, to) = (picker.at.get(), picker.chosen.get() as f32);
+            let next = to + (at - to) * (-passed / PACE).exp();
+            let there = (next - to).abs() < 0.003;
+            picker.at.set(if there { to } else { next });
+            canvas.queue_draw();
+            if !there {
+                return glib::ControlFlow::Continue;
+            }
+            picker.moving.set(false);
+            glib::ControlFlow::Break
+        });
+    }
+
+    fn name(&self) -> String {
+        let i = self.chosen.get();
+        let used = if i == self.before.get() { format!("  [{}]", tr("in use")) } else { String::new() };
+        format!("{}{used}", tr(theme::NAMES[i]))
+    }
+
+    fn draw(&self, pen: &Pen, width: f32, height: f32) {
+        let (wide, tall) = open_size(width, height);
+        let foot = ((height + tall - UNDER) / 2.0).round();
+        let at = self.at.get();
+        for (i, (x, room)) in places(at, theme::NAMES.len(), width, wide).into_iter().enumerate() {
+            if x + room < 0.0 || x > width {
+                continue;
+            }
+            let themes = self.themes.borrow();
+            let Some(theme) = themes.get(i) else { return };
+            let pen = pen.wearing(theme);
+            let open = openness(at, i);
+            let top = foot - tall * (1.0 - [0.0, 0.05, 0.02, 0.08, 0.03][i % 5] * (1.0 - open));
+            let bounds = graphene::Rect::new(x.round(), top.round(), room.round(), foot - top.round());
+            pen.snapshot.push_clip(&bounds);
+            pen.snapshot.save();
+            pen.snapshot.translate(&graphene::Point::new(bounds.x(), bounds.y()));
+            if open < 1.0 {
+                draw_spine(&pen, tr(theme::NAMES[i]), COATS[i % COATS.len()], bounds.width(), bounds.height());
+            }
+            if open > 0.0 {
+                pen.snapshot.push_opacity(f64::from((open * 1.5).min(1.0)));
+                self.draw_app(&pen, theme, wide, tall);
+                pen.snapshot.pop();
+            }
+            pen.frame(0.0, 0.0, bounds.width(), bounds.height(), 2.0);
+            pen.snapshot.restore();
+            pen.snapshot.pop();
+        }
+        draw_board(pen, foot, width);
+        pen.text(&self.name(), width / 2.0, foot + BOARD as f32 + 12.0, 26.0, true, Side::Middle);
+        pen.write(&theme::about(self.chosen.get()), width / 2.0, foot + BOARD as f32 + 46.0, 15.0, false, Side::Middle, &pen.faint(0.65));
+    }
+
+    /// The reader's own shelf and a piece of a page.
+    fn draw_app(&self, pen: &Pen, theme: &Theme, width: f32, height: f32) {
+        pen.fill(0.0, 0.0, width, height, &pen.paper);
+        let sample = self.sample.borrow();
+        let room = width - 2.0 * EDGE;
+        let mut y = EDGE;
+        // In a small window the page says more than the shelf.
+        if !sample.title.is_empty() && height > 260.0 {
+            let tall = (height * 0.46).round();
+            pen.snapshot.push_clip(&graphene::Rect::new(0.0, 0.0, width, tall + 12.0));
+            pen.snapshot.save();
+            pen.snapshot.translate(&graphene::Point::new(EDGE, 12.0));
+            let cover = self.cover.borrow();
+            (sample.shelf)(pen, cover.as_ref().map(|cover| (cover, theme)), room, tall);
+            pen.snapshot.restore();
+            pen.snapshot.pop();
+            draw_board(pen, tall + 12.0, width);
+            y = tall + 12.0 + BOARD as f32 + 10.0;
+            pen.paragraph(&sample.title, EDGE, y, room - 70.0, 1, 22.0, true);
+            pen.text(&format!("{:.0}%", sample.percent), width - EDGE, y + 3.0, 17.0, true, Side::Right);
+            y += 36.0;
+            pen.snapshot.save();
+            pen.snapshot.translate(&graphene::Point::new(0.0, y));
+            ruler::draw(pen, EDGE, room, 16.0, &sample.blocks, sample.percent, false);
+            pen.snapshot.restore();
+            y += 44.0;
+        }
+        let lines = ((height - y - EDGE / 2.0) / 23.0) as i32;
+        if lines > 0 {
+            pen.paragraph(tr(crate::app::SAMPLE_TEXT), EDGE, y, room, lines, 17.0, false);
+        }
+    }
+}
+
+/// Width and height of the open one.
+fn open_size(width: f32, height: f32) -> (f32, f32) {
+    let wide = OPEN.min(width * if width < 700.0 { 0.66 } else { 0.56 });
+    let tall = (wide * SHAPE).min(height - UNDER).max(40.0);
+    (wide.round(), tall.round())
+}
+
+/// From a spine, 0, to open, 1.
+fn openness(at: f32, i: usize) -> f32 {
+    (1.0 - (i as f32 - at).abs()).max(0.0)
+}
+
+/// Where each one starts and how wide it is, with the one in hand in the middle.
+fn places(at: f32, count: usize, width: f32, wide: f32) -> Vec<(f32, f32)> {
+    let mut x = 0.0;
+    let mut places: Vec<_> = (0..count)
+        .map(|i| {
+            let room = SPINE + (wide - SPINE) * openness(at, i);
+            x += room + GAP;
+            (x - room - GAP, room)
+        })
+        .collect();
+    let middle = |i: usize| places[i.min(count - 1)].0 + places[i.min(count - 1)].1 / 2.0;
+    let (from, to) = (middle(at as usize), middle(at as usize + 1));
+    let shift = width / 2.0 - (from + (to - from) * at.fract());
+    places.iter_mut().for_each(|place| place.0 += shift);
+    places
+}
+
+fn draw_spine(pen: &Pen, name: &str, coat: Option<Pattern>, width: f32, height: f32) {
+    pen.fill(0.0, 0.0, width, height, &pen.paper);
+    coat.inspect(|coat| pen.pattern(*coat, 0.0, 0.0, width, height));
+    let name = pen.layout(name, 16.0, true);
+    let (long, across) = (name.pixel_size().0 as f32, name.pixel_size().1 as f32);
+    let x = (width - across) / 2.0;
+    pen.fill(x - 4.0, 18.0, across + 8.0, long + 18.0, &pen.paper);
+    pen.frame(x - 4.0, 18.0, across + 8.0, long + 18.0, 1.0);
+    pen.put_down(&name, x + across, 27.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_one_in_hand_is_open_in_the_middle() {
+        for at in [0, 6, 14] {
+            let places = places(at as f32, 15, 1000.0, 560.0);
+            assert_eq!(places[at], (220.0, 560.0));
+            assert!(places.iter().enumerate().all(|(i, place)| i == at || place.1 == SPINE));
+        }
+        // Halfway, two are half open and the seam is in the middle.
+        let places = places(3.5, 15, 1000.0, 560.0);
+        assert_eq!(places[3].1, places[4].1);
+        assert!((places[3].0 + places[3].1 + GAP / 2.0 - 500.0).abs() < 0.01);
+    }
+}

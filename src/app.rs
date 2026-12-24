@@ -22,7 +22,8 @@ use crate::{
     shelf::cover_dots,
     state::{self, Highlight, State, Summary},
     stats::{self, Period},
-    theme::Theme,
+    theme::{self, Theme},
+    themes::Picker,
     time::Time,
     vault::{self, Source},
 };
@@ -48,6 +49,9 @@ pub struct App {
     reader: RefCell<Option<Rc<Reader>>>,
     settings: Cell<Settings>,
     sheet: Panel,
+    themes: Rc<Picker>,
+    /// Whether what is slow to draw is about to take the theme's colors.
+    drying: Cell<bool>,
     /// A piece of a page as the settings make it.
     sample: Canvas,
     highlights: Panel,
@@ -78,7 +82,7 @@ pub fn shelf_name(shelf: &str) -> &str {
 
 /// Height of the sample page in the settings.
 const SAMPLE: i32 = 150;
-const SAMPLE_TEXT: &str = "A book is a quiet room. You leave it in the middle of a sentence and, when you come back, the light is still on, the chair is where it was, and the next word is waiting for you as if no time had gone by at all.";
+pub const SAMPLE_TEXT: &str = "A book is a quiet room. You leave it in the middle of a sentence and, when you come back, the light is still on, the chair is where it was, and the next word is waiting for you as if no time had gone by at all.";
 
 /// How long a quote rests before it comes back.
 const REST: u64 = 3 * 24 * 60 * 60;
@@ -226,13 +230,17 @@ impl App {
         prompt.append(&prompt_hint);
         let layers = gtk::Overlay::builder().child(&stack).build();
         let form = Form::new();
+        let app_of = slot.clone();
+        let themes = Picker::new(move || {
+            app_of.borrow().upgrade().inspect(|app| app.keep_theme());
+        });
         let poster = vertical("panel");
         poster.set_visible(false);
         let picture = gtk::Picture::builder().vexpand(true).css_classes(["poster"]).build();
         let poster_hint = label("", "status");
         poster.append(&picture);
         poster.append(&poster_hint);
-        for layer in [&highlights.widget, &time.widget, &poster, &form.widget, &sheet.widget, &prompt] {
+        for layer in [&highlights.widget, &time.widget, &poster, &form.widget, &sheet.widget, &themes.widget, &prompt] {
             layers.add_overlay(layer);
         }
         let confirm = Confirm::new();
@@ -240,13 +248,14 @@ impl App {
         window.set_child(Some(&layers));
 
         let this = Rc::new(App {
-            window, stack, home, time, list, card, nothing, search, problem, sheet, sample, highlights, quotes, prompt, note,
+            window, stack, home, time, list, card, nothing, search, problem, sheet, themes, sample, highlights, quotes, prompt, note,
             form, poster, picture, poster_hint,
             period: Cell::new(Period::this_month()),
             settings: Cell::new(settings),
             kept: RefCell::default(),
             confirm,
             leaving: Cell::new(false),
+            drying: Cell::new(false),
             written: RefCell::default(),
             noting: RefCell::default(),
             prompt_hint,
@@ -306,8 +315,9 @@ impl App {
             weak.upgrade().inspect(|app| app.open_highlight(row));
         });
         let weak = Rc::downgrade(self);
-        self.sheet.connect_chosen(move |_| {
-            weak.upgrade().inspect(|app| app.close_layer());
+        self.sheet.connect_chosen(move |row| {
+            let Some(app) = weak.upgrade() else { return };
+            if row == 0 { app.themes.show(app.home.sample()) } else { app.close_layer() }
         });
         let weak = Rc::downgrade(self);
         self.note.connect_activate(move |note| {
@@ -443,7 +453,8 @@ impl App {
         let entries = library::scan(&library::folder(), &state);
         let same = !again && *self.entries.borrow() == entries;
         let quote = quote_of_the_day(&entries, &state);
-        let settings: Vec<_> = self.settings.get().rows().map(|(name, value)| format!("{} {value}", name.to_lowercase())).collect();
+        let theme = [(tr("Theme"), tr(theme::NAMES[theme::chosen()]))];
+        let settings: Vec<_> = theme.into_iter().chain(self.settings.get().rows()).map(|(name, value)| format!("{} {value}", name.to_lowercase())).collect();
         self.home.fill(Facts {
             is_article: entries.iter().map(|e| article_address(&e.path, &e.key).is_some()).collect(),
             entries: entries.clone(), quote, state,
@@ -573,7 +584,7 @@ impl App {
             self.confirm.key(key);
             return Some(true);
         }
-        let open = self.prompt.is_visible() || self.form.is_open() || self.sheet.is_open() || self.poster.is_visible()
+        let open = self.prompt.is_visible() || self.form.is_open() || self.themes.is_open() || self.sheet.is_open() || self.poster.is_visible()
             || self.time.is_open() || self.highlights.is_open();
         if open && key == Key::Escape {
             match self.unsaved() {
@@ -636,7 +647,18 @@ impl App {
             self.time.show(period);
             return Some(true);
         }
+        if self.themes.is_open() {
+            match key {
+                Key::h | Key::Left => self.themes.step(-1),
+                Key::l | Key::Right => self.themes.step(1),
+                Key::Return | Key::KP_Enter => self.keep_theme(),
+                Key::q => return None,
+                _ => {}
+            }
+            return Some(true);
+        }
         if self.sheet.is_open() {
+            let choice = self.sheet.selected().unwrap_or(0);
             let step = match key {
                 Key::h | Key::Left | Key::minus => -1,
                 Key::l | Key::Right | Key::plus | Key::equal => 1,
@@ -646,8 +668,11 @@ impl App {
                 }
                 _ => return self.sheet.key(key),
             };
-            let choice = self.sheet.selected().unwrap_or(0);
-            self.change_setting(choice, step);
+            // The theme comes before the others.
+            match choice.checked_sub(1) {
+                Some(choice) => self.change_setting(choice, step),
+                None => self.change_theme(step),
+            }
             self.show_settings(choice);
             return Some(true);
         }
@@ -712,6 +737,10 @@ impl App {
             // Only after the last page: with `r` the reader is in the middle of the chapter.
             let reader = self.reader.borrow().clone();
             return reader.iter().for_each(|reader| reader.answered());
+        } else if self.themes.is_open() {
+            self.themes.give_up();
+            self.themes.widget.set_visible(false);
+            return self.show_settings(0);
         } else if self.sheet.is_open() {
             self.sheet.widget.set_visible(false);
         } else if self.poster.is_visible() {
@@ -735,7 +764,17 @@ impl App {
             let options = options.map(|(i, option)| if i == chosen { format!("<b>[{option}]</b>") } else { format!(" {option} ") });
             Row { text: format!("<b>{name:<14}</b>{}", options.collect::<Vec<_>>().join(" ")), ..Row::default() }
         };
-        let rows = self.settings.get().choices().map(row).collect();
+        // In a narrow window they stand together, for all of them to be in sight.
+        let (letter, space) = if self.window.width() < 1000 { (" a", "") } else { (" a ", " ") };
+        let swatch = |(i, name): (usize, &&str)| {
+            let Theme { background, foreground } = Theme::named(name);
+            let before = if i == theme::chosen() { "<b>[</b>" } else if i == theme::chosen() + 1 { "<b>]</b>" } else { space };
+            format!("{before}<span background='{background}' foreground='{foreground}'>{letter}</span>")
+        };
+        let swatches = theme::NAMES.iter().enumerate().map(swatch).collect::<String>();
+        let end = if theme::chosen() + 1 == theme::NAMES.len() { "<b>]</b>" } else { " " };
+        let theme = format!("<b>{:<14}</b>{swatches}{end} {}", tr("Theme"), tr(theme::NAMES[theme::chosen()]));
+        let rows = std::iter::once(Row { text: theme, ..Row::default() }).chain(self.settings.get().choices().map(row)).collect();
         self.cover_up(true);
         // With a book open, its page is the sample.
         self.sample.set_visible(self.reader.borrow().is_none() && self.window.height() >= 700);
@@ -754,7 +793,35 @@ impl App {
             page.set_height(-((height / (size * leading)) as i32).max(1));
             pen.put(&page, (room - width) / 2.0, 0.0, &pen.ink);
         });
-        self.sheet.show(tr("Settings"), "", tr("j k choose · h l change · esc closes"), rows, selected);
+        self.sheet.show(tr("Settings"), "", tr("j k choose · h l change · enter shows the themes · esc closes"), rows, selected);
+    }
+
+    fn change_theme(self: &Rc<Self>, step: isize) {
+        let before = theme::chosen();
+        theme::choose(before.saturating_add_signed(step).min(theme::NAMES.len() - 1));
+        theme::paint();
+        self.dress();
+        if let Err(e) = theme::keep(before) {
+            eprintln!("folha: couldn't save the theme: {e}");
+        }
+        // Covers take a while: once, after the last step.
+        if !self.drying.replace(true) {
+            let app = self.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+                app.drying.set(false);
+                app.theme_changed();
+            });
+        }
+    }
+
+    /// The theme in hand on their shelf is the one from now on.
+    fn keep_theme(self: &Rc<Self>) {
+        if let Err(e) = theme::keep(self.themes.before()) {
+            return self.themes.say(&t!("I couldn't save it: {}", e));
+        }
+        self.themes.widget.set_visible(false);
+        self.theme_changed();
+        self.show_settings(0);
     }
 
     fn change_setting(self: &Rc<Self>, choice: usize, step: isize) {
@@ -777,6 +844,7 @@ impl App {
         self.dress();
         self.redraw(true);
         self.time.widget.queue_draw();
+        self.themes.read_again();
     }
 
     fn dress(&self) {

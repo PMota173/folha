@@ -78,6 +78,12 @@ impl Pen {
         Pen { snapshot: self.snapshot.clone(), context: self.context.clone(), ink: self.paper, paper: self.ink, scale: self.scale }
     }
 
+    /// The same pen with another theme's ink and paper.
+    pub fn wearing(&self, theme: &Theme) -> Self {
+        let [ink, paper] = colors(theme);
+        Pen { snapshot: self.snapshot.clone(), context: self.context.clone(), ink, paper, scale: self.scale }
+    }
+
     pub fn faint(&self, strength: f32) -> gdk::RGBA {
         gdk::RGBA::new(self.ink.red(), self.ink.green(), self.ink.blue(), strength)
     }

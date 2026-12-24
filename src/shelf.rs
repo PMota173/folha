@@ -59,10 +59,10 @@ pub fn cover_dots(path: &Path, theme: &Theme, width: i32, height: i32) -> Option
 }
 
 /// The same without holding the interface back: a big cover takes some frames to open.
-pub fn load_cover(path: &Path, width: i32, height: i32, done: impl FnOnce(Option<gdk::Texture>) + 'static) {
+pub fn load_cover(path: &Path, theme: Theme, width: i32, height: i32, done: impl FnOnce(Option<gdk::Texture>) + 'static) {
     let path = path.to_owned();
     glib::spawn_future_local(async move {
-        let cover = gio::spawn_blocking(move || cover_dots(&path, &Theme::load(), width, height)).await;
+        let cover = gio::spawn_blocking(move || cover_dots(&path, &theme, width, height)).await;
         done(cover.ok().flatten());
     });
 }
@@ -167,7 +167,7 @@ impl Volume {
     /// Where to look for the cover and how tall, if it wasn't done yet.
     fn missing_cover(&self) -> Option<(&Path, i32)> {
         let height = self.height.get() as i32;
-        (!self.item.article && !self.loading.get() && height > 0 && self.sought.get() != height).then(|| (self.item.path.as_path(), height))
+        (!self.item.article && !self.loading.get() && height > 0 && self.sought.get() != height).then_some((self.item.path.as_path(), height))
     }
 
     fn load_cover_now(&self) {
@@ -181,7 +181,7 @@ impl Volume {
         let Some((path, height)) = self.missing_cover() else { return };
         self.loading.set(true);
         let weak = Rc::downgrade(self);
-        load_cover(path, -1, height, move |cover| {
+        load_cover(path, Theme::load(), -1, height, move |cover| {
             let Some(volume) = weak.upgrade() else { return };
             volume.cover.replace(cover);
             volume.sought.set(height);
@@ -239,7 +239,7 @@ impl Volume {
         if spine > 1.0 {
             snapshot.save();
             snapshot.scale(angle.cos(), 1.0);
-            self.draw_spine(pen, height);
+            self.draw_spine(pen, height, self.open.get() == 0.0);
             snapshot.restore();
         }
         if width - spine > 1.0 {
@@ -251,7 +251,7 @@ impl Volume {
         }
     }
 
-    fn draw_spine(&self, pen: &Pen, height: f32) {
+    fn draw_spine(&self, pen: &Pen, height: f32, still: bool) {
         let (wide, focused) = (self.thick - 5.0, self.button.has_focus());
         let tall = ((height - ABOVE) * self.tall).round();
         let top = height - tall;
@@ -268,7 +268,7 @@ impl Volume {
         let ribbon = if self.item.percent.is_some() { 12.0 } else { 0.0 };
         let (room, space) = (tall - if low { 58.0 } else { 106.0 }, wide - ribbon - 16.0);
         // Letters squeezed by the turn leave marks behind on the screen.
-        if room > 40.0 && self.open.get() == 0.0 {
+        if room > 40.0 && still {
             let title = self.spine_title(pen, room, space);
             let (long, across) = title.pixel_size();
             let (long, across) = (long as f32, across as f32);
@@ -332,6 +332,13 @@ impl Volume {
     }
 }
 
+/// The board the books stand on, with its shadow.
+pub fn draw_board(pen: &Pen, y: f32, width: f32) {
+    pen.block(0.0, y, width, 13.0);
+    pen.pattern(Pattern::Gray, 0.0, y + 13.0, width, 9.0);
+    pen.pattern(Pattern::Fine, 0.0, y + 22.0, width, 6.0);
+}
+
 /// A ribbon that hangs down to where the reading is.
 pub fn draw_ribbon(pen: &Pen, x: f32, y: f32, width: f32, height: f32) {
     let ends = |x: f32, y: f32, width: f32, height: f32| {
@@ -356,10 +363,7 @@ impl Shelf {
         let board = Canvas::new(-1, 140);
         board.set_vexpand(true);
         board.set_draw(|pen, width, height| {
-            let y = height - BOARD as f32;
-            pen.block(0.0, y, width, 13.0);
-            pen.pattern(Pattern::Gray, 0.0, y + 13.0, width, 9.0);
-            pen.pattern(Pattern::Fine, 0.0, y + 22.0, width, 6.0);
+            draw_board(pen, height - BOARD as f32, width);
         });
         let row = gtk::Box::builder().valign(gtk::Align::End).css_classes(["volumes"]).build();
         let scroll = gtk::ScrolledWindow::builder()
@@ -481,6 +485,37 @@ impl Shelf {
             scroll.set_value(from);
         } else if to > scroll.value() + scroll.page_size() {
             scroll.set_value((to - scroll.page_size()).min(from));
+        }
+    }
+
+    /// The first books in any colors, for a sample. The cover comes in black and white, with the theme to dye it.
+    pub fn draw_in(&self, pen: &Pen, cover: Option<(&gdk::Texture, &Theme)>, width: f32, height: f32) {
+        let mut x = 0.0;
+        for (i, volume) in self.volumes.borrow().iter().filter(|volume| !volume.item.article).enumerate() {
+            if x > width {
+                break;
+            }
+            pen.snapshot.save();
+            pen.snapshot.translate(&graphene::Point::new(x, 0.0));
+            if i == 0 {
+                let wide = cover_width(cover.map(|(cover, _)| cover), height - ABOVE);
+                draw_face(pen, None, &volume.item.title, &volume.item.author, wide, height);
+                if let Some((cover, theme)) = cover {
+                    let [dark, light] = theme.tones().map(|tone| tone.map(|part| f32::from(part) / 255.0));
+                    let [r, g, b]: [f32; 3] = std::array::from_fn(|i| light[i] - dark[i]);
+                    #[rustfmt::skip]
+                    let dye = graphene::Matrix::from_float([r, 0.0, 0.0, 0.0,  0.0, g, 0.0, 0.0,  0.0, 0.0, b, 0.0,  0.0, 0.0, 0.0, 1.0]);
+                    pen.snapshot.push_color_matrix(&dye, &graphene::Vec4::new(dark[0], dark[1], dark[2], 0.0));
+                    pen.snapshot.append_texture(cover, &graphene::Rect::new(0.0, ABOVE, wide, height - ABOVE));
+                    pen.snapshot.pop();
+                }
+                pen.frame(0.0, ABOVE, wide, height - ABOVE, 2.0);
+                x += wide + SHADOW + 4.0;
+            } else {
+                volume.draw_spine(pen, height, true);
+                x += volume.thick + 4.0;
+            }
+            pen.snapshot.restore();
         }
     }
 
