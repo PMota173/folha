@@ -7,6 +7,7 @@
 - Security: a page could leave files in your downloads folder while you saved it as an article.
 - Security: a book could connect to a server when you opened it, which told its author when you did.
 - folha starts and goes back to the home screen faster if you have a long reading history.
+- The contents of a book open sooner when the same file appears in it many times.
 
 ## 0.2.1
 

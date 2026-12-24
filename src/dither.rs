@@ -1,37 +1,28 @@
 use gtk4::{gdk, gdk_pixbuf::Pixbuf, gio, glib, prelude::*};
 
-/// Width and height from the header of a PNG, JPEG, GIF or WebP.
-fn size(data: &[u8]) -> Option<(u32, u32)> {
+/// Width and height from the header of a PNG, JPEG, GIF or WebP. A JPEG gives every size written in it, thumbnails too,
+/// because one made to deceive shows each reader a different one.
+fn sizes(data: &[u8]) -> Vec<(u32, u32)> {
     let number = |at: usize, len: usize| data.get(at..at + len).map(|bytes| bytes.iter().fold(0, |n, byte| n << 8 | u32::from(*byte)));
     let backwards = |at: usize, len: usize| data.get(at..at + len).map(|bytes| bytes.iter().rev().fold(0, |n, byte| n << 8 | u32::from(*byte)));
-    if data.starts_with(b"\x89PNG") {
-        return Some((number(16, 4)?, number(20, 4)?));
-    }
-    if data.starts_with(b"GIF8") {
-        return Some((backwards(6, 2)?, backwards(8, 2)?));
-    }
-    if data.starts_with(b"RIFF") {
-        return match data.get(12..16)? {
-            b"VP8 " => Some((backwards(26, 2)? & 0x3fff, backwards(28, 2)? & 0x3fff)),
-            b"VP8L" => backwards(21, 4).map(|bits| ((bits & 0x3fff) + 1, (bits >> 14 & 0x3fff) + 1)),
-            b"VP8X" => Some((backwards(24, 3)? + 1, backwards(27, 3)? + 1)),
-            _ => None,
-        };
-    }
-    if !data.starts_with(b"\xff\xd8") {
-        return None;
-    }
-    let mut at = 2;
-    loop {
-        match (number(at, 1)?, number(at + 1, 1)?) {
-            (0xff, 0xff) => at += 1,
-            // The start of the frame, of any kind; the other three in the range are tables.
-            (0xff, 0xc0..=0xcf) if !matches!(data[at + 1], 0xc4 | 0xc8 | 0xcc) => return Some((number(at + 7, 2)?, number(at + 5, 2)?)),
-            (0xff, 0x01 | 0xd0..=0xd8) => at += 2,
-            (0xff, _) => at += 2 + number(at + 2, 2)? as usize,
-            // Stray bytes between two parts.
-            _ => at += 1,
-        }
+    let both = |width: Option<u32>, height: Option<u32>| width.zip(height).into_iter().collect();
+    match data {
+        [0x89, b'P', b'N', b'G', ..] => both(number(16, 4), number(20, 4)),
+        [b'G', b'I', b'F', b'8', ..] => both(backwards(6, 2), backwards(8, 2)),
+        [b'R', b'I', b'F', b'F', ..] => match data.get(12..16) {
+            Some(b"VP8 ") => both(backwards(26, 2).map(|n| n & 0x3fff), backwards(28, 2).map(|n| n & 0x3fff)),
+            Some(b"VP8L") => both(backwards(21, 4).map(|n| (n & 0x3fff) + 1), backwards(21, 4).map(|n| (n >> 14 & 0x3fff) + 1)),
+            Some(b"VP8X") => both(backwards(24, 3).map(|n| n + 1), backwards(27, 3).map(|n| n + 1)),
+            _ => vec![],
+        },
+        // The start of a frame, of any kind, then its length, which depends on how many colors it has, and the size.
+        [0xff, 0xd8, ..] => data
+            .windows(10)
+            .filter(|part| part[0] == 0xff && matches!(part[1], 0xc0..=0xcf) && !matches!(part[1], 0xc4 | 0xc8 | 0xcc))
+            .filter(|part| part[2] == 0 && matches!(part[9], 1..=4) && part[3] == 8 + 3 * part[9])
+            .map(|part| (u32::from(part[7]) << 8 | u32::from(part[8]), u32::from(part[5]) << 8 | u32::from(part[6])))
+            .collect(),
+        _ => vec![],
     }
 }
 
@@ -39,8 +30,12 @@ fn size(data: &[u8]) -> Option<(u32, u32)> {
 /// one, or one so stretched that the scaled width is. The size comes from the header because GDK may only tell it once
 /// the whole image is in memory, and that also leaves out SVG, which can be of any size inside.
 pub fn open(data: Vec<u8>, width: i32, height: i32) -> Option<Pixbuf> {
-    let (w, h) = size(&data).map(|(w, h)| (u64::from(w), u64::from(h)))?;
-    if w == 0 || h == 0 || w * h > 50_000_000 || w > h * 8 || h > w * 8 {
+    let fair = |&(w, h): &(u32, u32)| {
+        let (w, h) = (u64::from(w), u64::from(h));
+        w > 0 && h > 0 && w * h <= 50_000_000 && w <= h * 8 && h <= w * 8
+    };
+    let sizes = sizes(&data);
+    if sizes.is_empty() || !sizes.iter().all(fair) {
         return None;
     }
     let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(data));
@@ -110,7 +105,7 @@ mod tests {
         assert!(open(b"not an image".to_vec(), -1, 300).is_none());
         // The same pixels under a header that asks for 30000 on each side.
         let vast = b"GIF89a\x30\x75\x30\x75\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0;".to_vec();
-        assert_eq!(size(&vast), Some((30000, 30000)));
+        assert_eq!(sizes(&vast), [(30000, 30000)]);
         assert!(open(vast, -1, 300).is_none());
     }
 
@@ -118,14 +113,17 @@ mod tests {
     fn reads_the_size_from_the_header() {
         let image = Pixbuf::new(gtk4::gdk_pixbuf::Colorspace::Rgb, false, 8, 300, 200).unwrap();
         for kind in ["png", "jpeg"] {
-            assert_eq!(size(&image.save_to_bufferv(kind, &[]).unwrap()), Some((300, 200)), "{kind}");
+            assert_eq!(sizes(&image.save_to_bufferv(kind, &[]).unwrap()), [(300, 200)], "{kind}");
         }
-        assert_eq!(size(b"GIF89a\x2c\x01\xc8\0"), Some((300, 200)));
-        assert_eq!(size(b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\0\0\0\0\x2b\x01\0\xc7\0\0"), Some((300, 200)));
-        // Cut short or going round in circles.
-        assert_eq!(size(b"\xff\xd8\xff\xe0\0\0"), None);
-        assert_eq!(size(b"\xff\xd8"), None);
-        assert_eq!(size(b"\xff\xd8\0\0\xff\xc0\0\x0b\x08\0\xc8\x01\x2c"), Some((300, 200)));
+        assert_eq!(sizes(b"GIF89a\x2c\x01\xc8\0"), [(300, 200)]);
+        assert_eq!(sizes(b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\0\0\0\0\x2b\x01\0\xc7\0\0"), [(300, 200)]);
+        // Cut short.
+        assert!(sizes(b"\xff\xd8\xff\xe0\0\0").is_empty() && sizes(b"\x89PNG").is_empty());
+        // A real JPEG with another size in front, where a thumbnail goes.
+        let jpeg = Pixbuf::new(gtk4::gdk_pixbuf::Colorspace::Rgb, false, 8, 3000, 100).unwrap().save_to_bufferv("jpeg", &[]).unwrap();
+        let lie = [&jpeg[..2], b"\xff\xe9\0\x0c\xff\xc0\0\x0b\x08\0\xc8\x01\x2c\x01", &jpeg[2..]].concat();
+        assert_eq!(sizes(&lie), [(300, 200), (3000, 100)]);
+        assert!(open(lie, -1, 300).is_none());
     }
 
     #[test]

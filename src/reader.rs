@@ -1,11 +1,11 @@
-use std::{cell::{Cell, RefCell}, collections::HashSet, path::{Path, PathBuf}, rc::{Rc, Weak}, time::{Duration, Instant}};
+use std::{cell::{Cell, RefCell}, collections::HashSet, path::{Path, PathBuf}, rc::{Rc, Weak}, sync::Arc, time::{Duration, Instant}};
 
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 use serde_json::Value;
 use webkit6::{NetworkSession, PolicyDecisionType, UserContentInjectedFrames, UserScript,
     UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebContext, WebView, prelude::*};
 
-use crate::{lang::tr, assistant::{self, Question}, dictionary, epub::{Epub, Heading, Part, parts}, log::{self, Clock}, panel::{Pages, Panel, Row, foot, hint, label}, pen::Canvas, poster::plural, ruler, settings::{Bar, Settings}, shelf::draw_ribbon, state::{self, Highlight, Mark}, stats, theme::Theme};
+use crate::{lang::tr, assistant::{self, Question}, dictionary, epub::{Epub, Heading, Part, Survey, parts}, log::{self, Clock}, panel::{Pages, Panel, Row, foot, hint, label}, pen::Canvas, poster::plural, ruler, settings::{Bar, Settings}, shelf::draw_ribbon, state::{self, Highlight, Mark}, stats, theme::Theme};
 
 /// More than this and the search words are too common to help.
 const MAX_HITS: usize = 300;
@@ -94,7 +94,7 @@ pub struct Reader {
     left: gtk::Label,
     time_left: Cell<Option<f64>>,
     /// Words and figures of each file, counted when the contents are first shown.
-    survey: std::cell::OnceCell<Vec<(usize, Vec<f64>)>>,
+    survey: std::cell::OnceCell<Vec<Arc<Survey>>>,
     place: gtk::Label,
     status: gtk::Label,
     /// The view and its status line, under the panel.
@@ -855,7 +855,7 @@ impl Reader {
             let head = rows.iter().position(|row| row.group.is_some() && row.group == rows.get(current).and_then(|row| row.group));
             let many = rows.iter().any(|row| row.group.is_some());
             reader.show_panel(&reader.title(), tr("This book has no contents."), rows, targets, head.unwrap_or(current));
-            let words: usize = reader.survey().iter().map(|(words, _)| words).sum();
+            let words: usize = reader.survey().iter().map(|survey| survey.0).sum();
             reader.panel.set_detail(&t!("{}% of {} pages", reader.percent.get().round(), words.div_ceil(PAGE)));
             if many {
                 reader.panel.set_hint(tr("square = page · enter opens · → ← sections · esc back"));
@@ -863,7 +863,7 @@ impl Reader {
         });
     }
 
-    fn survey(&self) -> &[(usize, Vec<f64>)] {
+    fn survey(&self) -> &[Arc<Survey>] {
         self.survey.get_or_init(|| {
             let mut book = self.book.borrow_mut();
             (0..book.spine.len()).map(|chapter| book.survey(chapter)).collect()
@@ -874,13 +874,14 @@ impl Reader {
     fn pages(&self, part: usize) -> Pages {
         let files = self.parts[part].files.clone();
         let survey = &self.survey()[files.clone()];
-        let words = survey.iter().map(|(words, _)| *words).sum::<usize>().max(1);
+        let words = survey.iter().map(|survey| survey.0).sum::<usize>().max(1);
         let count = words.div_ceil(PAGE).clamp(1, SQUARES);
         let square = |words_before: f64| ((words_before / words as f64 * count as f64) as usize).min(count - 1);
         let mut before = 0;
         let mut figures = vec![];
-        for (words, places) in survey {
+        for (words, places) in survey.iter().map(|survey| &**survey) {
             figures.extend(places.iter().map(|place| square(before as f64 + place * *words as f64)));
+            figures.dedup();
             before += words;
         }
         let book = self.book.borrow();

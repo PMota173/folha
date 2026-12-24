@@ -1,4 +1,4 @@
-use std::{collections::{HashMap, HashSet}, fs::File, io::Read, path::Path};
+use std::{collections::{HashMap, HashSet}, fs::File, io::Read, path::Path, sync::Arc};
 
 use gtk4::glib;
 use roxmltree::{Document, ParsingOptions};
@@ -16,7 +16,10 @@ const MAX_TEXT: u64 = 16 * 1024 * 1024;
 const MAX_FILES: usize = 20_000;
 const MAX_PATH: usize = 1000;
 const MAX_NAME: usize = 1000;
-const MAX_HEADINGS: usize = 10_000;
+/// The whole Bible has 31,102 verses.
+const MAX_HEADINGS: usize = 40_000;
+/// Tags and pieces of text in a file; each takes about a hundred bytes.
+const MAX_NODES: u32 = 1_000_000;
 
 /// A line of the table of contents.
 pub struct Heading {
@@ -76,7 +79,12 @@ pub struct Epub {
     pub spine: Vec<String>,
     /// Uncompressed size of each chapter, used to weigh the progress.
     pub sizes: Vec<u64>,
+    /// What `survey` found in each file, which can be in the reading order many times.
+    surveys: HashMap<String, Arc<Survey>>,
 }
+
+/// Words in a chapter, and where its figures are, from 0 to 1.
+pub type Survey = (usize, Vec<f64>);
 
 /// A few kilobytes of these can take gigabytes, or minutes, once read: entities that repeat each other, many namespaces,
 /// which are copied to every tag inside, and thousands of attributes in a tag, compared in pairs.
@@ -108,7 +116,7 @@ fn parse(xml: &str) -> std::result::Result<Document<'_>, roxmltree::Error> {
     if swells(xml) {
         return Err(roxmltree::Error::NodesLimitReached);
     }
-    let options = ParsingOptions { allow_dtd: true, nodes_limit: 200_000, ..Default::default() };
+    let options = ParsingOptions { allow_dtd: true, nodes_limit: MAX_NODES, ..Default::default() };
     Document::parse_with_options(xml, options)
 }
 
@@ -146,6 +154,7 @@ impl Epub {
             key: String::new(),
             spine: vec![],
             sizes: vec![],
+            surveys: HashMap::new(),
         };
 
         let container = book.text("META-INF/container.xml")?;
@@ -281,17 +290,20 @@ impl Epub {
         Ok((data, mime))
     }
 
-    /// Words in a chapter, and where its figures are, from 0 to 1.
-    pub fn survey(&mut self, chapter: usize) -> (usize, Vec<f64>) {
+    pub fn survey(&mut self, chapter: usize) -> Arc<Survey> {
         let path = self.spine[chapter].clone();
+        if let Some(survey) = self.surveys.get(&path) {
+            return survey.clone();
+        }
         let xml = self.text(&path).unwrap_or_default();
-        let figures = xml.match_indices("<img").chain(xml.match_indices("<image"));
-        (count_words(&xml), figures.map(|(at, _)| at as f64 / xml.len() as f64).collect())
+        let figures = xml.match_indices("<img").chain(xml.match_indices("<image")).take(1000);
+        let survey = Arc::new((count_words(&xml), figures.map(|(at, _)| at as f64 / xml.len() as f64).collect()));
+        self.surveys.insert(path, survey.clone());
+        survey
     }
 
     pub fn words(&mut self, chapter: usize) -> usize {
-        let path = self.spine[chapter].clone();
-        self.text(&path).map_or(0, |xml| count_words(&xml))
+        self.survey(chapter).0
     }
 
     pub fn contents(&mut self) -> Vec<Heading> {
@@ -324,13 +336,13 @@ fn headings(path: &str, xml: &str, spine: &[String]) -> Vec<Heading> {
     const NEAR: usize = 1000;
     let words = |node: roxmltree::Node| {
         let text: String = node.descendants().take(NEAR).filter(|n| n.is_text()).filter_map(|n| n.text()).flat_map(str::chars).take(5 * MAX_NAME).collect();
-        text.split_whitespace().collect::<Vec<_>>().join(" ")
+        text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_NAME).collect()
     };
-    let heading = |title: String, href: &str, depth: usize| {
+    let heading = |name: roxmltree::Node, href: &str, depth: &dyn Fn() -> usize| {
         let file = resolve(path, href);
         let chapter = *chapters.get(file.as_str())?;
         let id = unescape(href.split_once('#').map_or("", |(_, id)| id));
-        Some(Heading { title, depth, chapter, id }).filter(|h| !h.title.is_empty())
+        Some(Heading { title: words(name), depth: depth(), chapter, id }).filter(|h| !h.title.is_empty())
     };
     let nav = doc
         .descendants()
@@ -342,8 +354,8 @@ fn headings(path: &str, xml: &str, spine: &[String]) -> Vec<Heading> {
             .descendants()
             .filter(named("a"))
             .filter_map(|a| {
-                let depth = a.ancestors().take(NEAR).take_while(|n| *n != nav).filter(named("ol")).count();
-                heading(words(a), a.attribute("href")?, depth.saturating_sub(1))
+                let depth = || a.ancestors().take(NEAR).take_while(|n| *n != nav).filter(named("ol")).count().saturating_sub(1);
+                heading(a, a.attribute("href")?, &depth)
             })
             .take(MAX_HEADINGS)
             .collect();
@@ -353,7 +365,7 @@ fn headings(path: &str, xml: &str, spine: &[String]) -> Vec<Heading> {
         .filter_map(|point| {
             let label = point.children().find(named("navLabel"))?;
             let href = point.children().find(named("content"))?.attribute("src")?;
-            heading(words(label), href, point.ancestors().skip(1).take(NEAR).filter(named("navPoint")).count())
+            heading(label, href, &|| point.ancestors().skip(1).take(NEAR).filter(named("navPoint")).count())
         })
         .take(MAX_HEADINGS)
         .collect()
@@ -417,7 +429,8 @@ pub mod tests {
     #[test]
     fn refuses_files_that_swell() {
         let limited = |xml: &str| matches!(parse(xml), Err(roxmltree::Error::NodesLimitReached));
-        assert!(limited(&format!("<a>{}</a>", "<b/>".repeat(200_000))));
+        let crowded = format!("<a>{}</a>", "<b/>".repeat(MAX_NODES as usize));
+        assert!(limited(&crowded) && !well_formed(&crowded));
         assert!(limited(&((0..100).map(|i| format!(r#"<a xmlns:p{i}="u">"#)).collect::<String>() + &"</a>".repeat(100))));
         assert!(limited(&format!("<a {}/>", (0..2000).map(|i| format!(r#"a{i}=">" "#)).collect::<String>())));
         let entity = r#"<!DOCTYPE p [<!ENTITY a "aaa">]><p>&a;</p>"#;
@@ -436,11 +449,20 @@ pub mod tests {
         let padded = listing("", "") + &" ".repeat(MAX_TEXT as usize);
         assert_eq!(why(open("padded", &padded, &[])), "OPS/book.opf is too big");
         assert_eq!(why(open("order", &listing("", &r#"<itemref idref="a"/>"#.repeat(MAX_FILES)), &[])), "OPS/book.opf is too big");
+        assert_eq!(why(open("files", &listing(&r#"<item id="b" href="b"/>"#.repeat(MAX_FILES), ""), &[])), "OPS/book.opf is too big");
+        let named = open("named", &listing("", "").replace("<manifest>", &format!("<title>{}</title><manifest>", "t".repeat(5000))), &[]);
+        assert_eq!(named.unwrap().title.len(), MAX_NAME);
         let long = "l".repeat(MAX_PATH);
+        let far = CONTAINER.1.replace("OPS", &long);
+        let path = write_book("far", &[(CONTAINER.0, &far)]);
+        // The message would have the whole path.
+        assert!(Epub::open(&path).is_err_and(|e| e.len() < MAX_PATH));
+        std::fs::remove_file(path).unwrap();
         let book = open("long", &listing(&format!(r#"<item id="b" href="{long}"/>"#), r#"<itemref idref="b"/>"#), &[(&format!("OPS/{long}"), "b")]);
         assert_eq!(book.unwrap().spine, ["OPS/a.xhtml"]);
         // A list of what is encrypted that can't be read.
-        assert!(why(open("locked", &listing("", ""), &[("META-INF/encryption.xml", &format!("<a>{}</a>", "<b/>".repeat(200_000)))])).contains("DRM"));
+        assert!(why(open("locked", &listing("", ""), &[("META-INF/encryption.xml", &format!("<a>{}</a>", "<b/>".repeat(MAX_NODES as usize)))])).contains("DRM"));
+        assert!(why(open("padlock", &listing("", ""), &[("META-INF/encryption.xml", &" ".repeat(MAX_TEXT as usize + 1))])).contains("DRM"));
     }
 
     #[test]
@@ -448,7 +470,25 @@ pub mod tests {
         let nav = format!("<nav>{}{}{}</nav>", r#"<a href="a.xhtml">"#.repeat(500), "word ".repeat(100_000), "</a>".repeat(500));
         let headings = headings("nav.xhtml", &nav, &["a.xhtml".into()]);
         assert_eq!(headings.len(), 500);
-        assert!(headings.iter().all(|heading| (1..=5 * MAX_NAME).contains(&heading.title.len())));
+        assert!(headings.iter().all(|heading| (1..=MAX_NAME).contains(&heading.title.len())));
+    }
+
+    #[test]
+    fn stops_reading_endless_contents() {
+        let read = |xml: &str| headings("toc", xml, &["a".into()]).len();
+        let link = r#"<a href="a">x</a>"#;
+        assert_eq!(read(&format!("<nav>{}</nav>", link.repeat(MAX_HEADINGS + 1))), MAX_HEADINGS);
+        let point = r#"<navPoint><navLabel>x</navLabel><content src="a"/></navPoint>"#;
+        assert_eq!(read(&format!("<ncx>{}</ncx>", point.repeat(MAX_HEADINGS + 1))), MAX_HEADINGS);
+        // A title is looked for near its link.
+        assert_eq!(read(&format!(r#"<nav>{link}<a href="a">{}x</a></nav>"#, "<i/>".repeat(1000))), 1);
+    }
+
+    #[test]
+    fn reads_a_repeated_chapter_once() {
+        let mut book = open("again", &listing("", r#"<itemref idref="a"/>"#), &[]).unwrap();
+        assert_eq!((book.spine.len(), book.words(0)), (2, 1));
+        assert!(Arc::ptr_eq(&book.survey(0), &book.survey(1)));
     }
 
     #[test]
