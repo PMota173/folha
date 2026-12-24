@@ -23,9 +23,7 @@ const COATS: [Option<Pattern>; 7] = [
 pub struct Item {
     pub title: String,
     pub author: String,
-    /// Missing for what the reading list asks for and isn't in the library.
-    pub path: Option<PathBuf>,
-    pub address: String,
+    pub path: PathBuf,
     pub key: String,
     pub percent: Option<f64>,
     pub size: u64,
@@ -110,12 +108,7 @@ impl Volume {
         let canvas = Canvas::new(10, 10);
         canvas.set_valign(gtk::Align::End);
         let button = gtk::Button::builder().child(&canvas).valign(gtk::Align::End).css_classes(["volume"]).build();
-        let place = match (&item.path, item.address.is_empty()) {
-            (Some(_), _) => "",
-            (None, true) => tr(", not in Books yet"),
-            (None, false) => tr(", to download"),
-        };
-        button.update_property(&[gtk::accessible::Property::Label(&format!("{}{place}", item.title))]);
+        button.update_property(&[gtk::accessible::Property::Label(&item.title)]);
         let step = (hash / 7 % 5) as f32;
         let volume = Rc::new(Volume {
             tall: if item.article { 0.7 + 0.045 * step } else { 0.86 + 0.035 * step },
@@ -174,8 +167,7 @@ impl Volume {
     /// Where to look for the cover and how tall, if it wasn't done yet.
     fn missing_cover(&self) -> Option<(&Path, i32)> {
         let height = self.height.get() as i32;
-        let path = self.item.path.as_deref().filter(|_| !self.item.article && !self.loading.get());
-        path.filter(|_| height > 0 && self.sought.get() != height).map(|path| (path, height))
+        (!self.item.article && !self.loading.get() && height > 0 && self.sought.get() != height).then(|| (self.item.path.as_path(), height))
     }
 
     fn load_cover_now(&self) {
@@ -266,16 +258,11 @@ impl Volume {
         // In a low window the title takes the place of the bands at the foot.
         let low = tall < 250.0;
         pen.fill(0.0, top, wide, tall, &pen.paper);
-        if self.item.path.is_none() {
-            // Not here yet: only its outline.
-            dashed(pen, 0.0, top, wide, tall);
-        } else {
-            COATS[self.coat].inspect(|coat| pen.pattern(*coat, 0.0, top, wide, tall));
-            pen.frame(0.0, top, wide, tall, if focused { 4.0 } else { 2.0 });
-            let bands = [(16.0, 2.0), (22.0, 1.0), (tall - 46.0, 1.0), (tall - 41.0, 2.0)];
-            for (y, line) in bands.into_iter().take(if low { 2 } else { 4 }) {
-                pen.block(0.0, top + y, wide, line);
-            }
+        COATS[self.coat].inspect(|coat| pen.pattern(*coat, 0.0, top, wide, tall));
+        pen.frame(0.0, top, wide, tall, if focused { 4.0 } else { 2.0 });
+        let bands = [(16.0, 2.0), (22.0, 1.0), (tall - 46.0, 1.0), (tall - 41.0, 2.0)];
+        for (y, line) in bands.into_iter().take(if low { 2 } else { 4 }) {
+            pen.block(0.0, top + y, wide, line);
         }
         let read = self.item.percent.unwrap_or(0.0) as f32 / 100.0;
         let ribbon = if self.item.percent.is_some() { 12.0 } else { 0.0 };
@@ -286,7 +273,7 @@ impl Volume {
             let (long, across) = title.pixel_size();
             let (long, across) = (long as f32, across as f32);
             let (x, y) = ((wide - ribbon) / 2.0, top + 42.0);
-            if COATS[self.coat].is_some() && self.item.path.is_some() {
+            if COATS[self.coat].is_some() {
                 pen.fill(x - across / 2.0 - 4.0, y - 9.0, across + 8.0, long + 18.0, &pen.paper);
                 pen.frame(x - across / 2.0 - 4.0, y - 9.0, across + 8.0, long + 18.0, 1.0);
             }
@@ -319,11 +306,7 @@ impl Volume {
     fn draw_cover(&self, pen: &Pen, height: f32) {
         let (wide, tall, top) = (self.cover_width(), height - ABOVE, ABOVE);
         draw_face(pen, self.cover.borrow().as_ref(), &self.item.title, &self.item.author, wide, height);
-        if self.item.path.is_none() {
-            dashed(pen, 0.0, top, wide, tall);
-        } else {
-            pen.frame(0.0, top, wide, tall, if self.button.has_focus() { 4.0 } else { 2.0 });
-        }
+        pen.frame(0.0, top, wide, tall, if self.button.has_focus() { 4.0 } else { 2.0 });
         if self.item.percent.is_some() {
             draw_ribbon(pen, wide - 46.0, 0.0, 20.0, 62.0);
         }
@@ -338,11 +321,7 @@ impl Volume {
         let turned = pen.inverted();
         let pen = if focused { &turned } else { pen };
         pen.fill(0.0, top, wide, height - top, &pen.paper);
-        if self.item.path.is_none() {
-            dashed(pen, 0.0, top, wide, height - top + 4.0);
-        } else {
-            pen.frame(0.0, top, wide, height - top + 4.0, 2.0);
-        }
+        pen.frame(0.0, top, wide, height - top + 4.0, 2.0);
         let room = height - top - BOX_FRONT as f32 - 26.0;
         if room > 30.0 {
             let title = pen.layout(&self.item.title, 14.0, false);
@@ -350,24 +329,6 @@ impl Volume {
             title.set_ellipsize(pango::EllipsizeMode::End);
             pen.put_down(&title, (wide + title.pixel_size().1 as f32) / 2.0, top + 14.0);
         }
-    }
-}
-
-fn dashed(pen: &Pen, x: f32, y: f32, width: f32, height: f32) {
-    let (long, gap) = (7.0f32, 5.0);
-    let mut at = 0.0;
-    while at < width {
-        let long = long.min(width - at);
-        pen.block(x + at, y, long, 2.0);
-        pen.block(x + at, y + height - 2.0, long, 2.0);
-        at += long + gap;
-    }
-    at = 0.0;
-    while at < height {
-        let long = long.min(height - at);
-        pen.block(x, y + at, 2.0, long);
-        pen.block(x + width - 2.0, y + at, 2.0, long);
-        at += long + gap;
     }
 }
 

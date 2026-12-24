@@ -9,7 +9,7 @@ use crate::{
     card::Card,
     epub::{self, Epub},
     form::Form,
-    home::{Act, Facts, Home, Quote, Step},
+    home::{Act, Facts, Home, Quote},
     library::{self, Entry},
     log, markdown,
     panel::{self, Panel, Row, header, hint, label, leader, named_hint},
@@ -125,19 +125,7 @@ fn length(entry: &Entry) -> Canvas {
     canvas
 }
 
-/// What the reading list says to read now, and the quote of the day.
-fn trail(entries: &[Entry], state: &State) -> (Vec<Step>, Option<Quote>) {
-    let list = vault::folder().map(|folder| vault::reading_now(&folder)).unwrap_or_default();
-    let steps = list
-        .into_iter()
-        .map(|(name, address)| {
-            let found = entries.iter().filter(|e| e.error.is_none()).find(|e| {
-                let saved = article_address(&e.path, &e.key).is_some_and(|saved| vault::same_address(saved, &address));
-                saved || vault::same_title(&e.title, &name)
-            });
-            Step { book: found.map(|e| e.path.clone()), name, address }
-        })
-        .collect();
+fn quote_of_the_day(entries: &[Entry], state: &State) -> Option<Quote> {
     let now = state::now();
     let mut quotes: Vec<Quote> = vec![];
     for entry in entries.iter().filter(|e| e.error.is_none()) {
@@ -149,8 +137,7 @@ fn trail(entries: &[Entry], state: &State) -> (Vec<Step>, Option<Quote>) {
     }
     // A step this big visits them all in an order that looks random, one a day.
     let today = (now / 86_400) as usize * 7919 % quotes.len().max(1);
-    let quote = (!quotes.is_empty()).then(|| quotes.swap_remove(today));
-    (steps, quote)
+    (!quotes.is_empty()).then(|| quotes.swap_remove(today))
 }
 
 fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
@@ -171,11 +158,6 @@ impl App {
             let Some(app) = app_of.borrow().upgrade() else { return };
             match act {
                 Act::Read(path) => app.read(&path),
-                Act::Fetch(address) => {
-                    app.ask_link();
-                    app.note.set_text(&address);
-                    app.save_article(&address);
-                }
                 Act::Library => app.show_library(),
                 Act::Highlights => app.show_highlights(0),
                 Act::Time => app.show_numbers(),
@@ -460,11 +442,11 @@ impl App {
         let state = state::load(&state::file()).unwrap_or_default();
         let entries = library::scan(&library::folder(), &state);
         let same = !again && *self.entries.borrow() == entries;
-        let (steps, quote) = trail(&entries, &state);
+        let quote = quote_of_the_day(&entries, &state);
         let settings: Vec<_> = self.settings.get().rows().map(|(name, value)| format!("{} {value}", name.to_lowercase())).collect();
         self.home.fill(Facts {
             is_article: entries.iter().map(|e| article_address(&e.path, &e.key).is_some()).collect(),
-            entries: entries.clone(), steps, quote, state,
+            entries: entries.clone(), quote, state,
             readings: stats::load(&log::file()),
             settings: settings.join(" · "),
         }, again);

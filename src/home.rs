@@ -25,22 +25,11 @@ const NARROW: i32 = 1250;
 
 pub enum Act {
     Read(PathBuf),
-    /// Download the article at this address.
-    Fetch(String),
     Library,
     Highlights,
     Time,
     Article,
     Settings,
-}
-
-/// A line of the reading list.
-#[derive(Clone, PartialEq)]
-pub struct Step {
-    pub name: String,
-    pub address: String,
-    /// Where the book is, if it is in the library.
-    pub book: Option<PathBuf>,
 }
 
 /// Something highlighted or written a while ago.
@@ -54,7 +43,6 @@ pub struct Quote {
 #[derive(Default)]
 pub struct Facts {
     pub entries: Vec<Entry>,
-    pub steps: Vec<Step>,
     pub quote: Option<Quote>,
     pub state: State,
     pub readings: Vec<Reading>,
@@ -215,14 +203,10 @@ impl Home {
         };
         let item = |entry: Entry| Item {
             article: path_is_article(&entry.path),
-            title: entry.title, author: entry.author, path: Some(entry.path), address: String::new(), key: entry.key,
+            title: entry.title, author: entry.author, path: entry.path, key: entry.key,
             percent: entry.percent, size: entry.size,
         };
         let mut items: Vec<_> = library::recent(&facts.entries).into_iter().map(item).collect();
-        items.extend(facts.steps.iter().filter(|step| step.book.is_none()).map(|step| Item {
-            title: step.name.clone(), author: String::new(), path: None, address: step.address.clone(), key: String::new(),
-            percent: None, size: 600_000, article: !step.address.is_empty(),
-        }));
         // Books on the shelf, articles in their box after them.
         items.sort_by_key(|item| item.article);
 
@@ -306,11 +290,7 @@ impl Home {
 
     fn open(&self, i: usize) {
         let Some(item) = self.shelf.item(i) else { return };
-        match item.path {
-            Some(path) => (self.act)(Act::Read(path)),
-            None if !item.address.is_empty() => (self.act)(Act::Fetch(item.address)),
-            None => {}
-        }
+        (self.act)(Act::Read(item.path));
     }
 
     /// Moves between volumes and drawers; false if the key does something else.
@@ -364,19 +344,14 @@ impl Home {
 
     fn about_volume(&self, i: usize) {
         let Some(item) = self.shelf.item(i) else { return };
-        let Some(path) = &item.path else {
-            self.write(&item.title, tr("on your list"), if item.article { tr("enter downloads it into the box") } else { tr("not in ~/Books yet") }, "");
-            self.write_text("");
-            return self.set_hint(tr("← → books · ↓ drawers · q quits"));
-        };
         self.set_hint(tr("enter opens · ← → books · ↓ drawers · q quits"));
         let facts = self.facts.borrow();
-        let blocks = self.chapters(path);
+        let blocks = self.chapters(&item.path);
         let percent = item.percent.unwrap_or(0.0);
         let current = blocks.iter().find(|block| (block.start..block.end).contains(&percent)).filter(|_| item.percent.is_some());
         let left = current.zip(stats::pace(&facts.readings, Some(&item.key))).and_then(|(block, pace)| {
             // Words by size: opening every file for this would hold the shelf back.
-            let mut book = Epub::open(path).ok()?;
+            let mut book = Epub::open(&item.path).ok()?;
             let chapter = facts.state.position(&item.key).chapter.min(book.spine.len() - 1);
             let density = book.words(chapter) as f64 / book.sizes[chapter].max(1) as f64;
             let words = density * item.size as f64 * (block.end - percent) / 100.0;
