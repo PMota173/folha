@@ -47,6 +47,8 @@ row:focus .source { opacity: .85; }
 .end .big { padding: 26px 0 6px; }
 .end .done { padding: 18px 0 0; }
 
+.notice { background: var(--fg); color: var(--bg); font-weight: bold; padding: 10px 18px 8px; margin: 0 24px 56px; }
+
 /* The page behind stays in sight, but faded. */
 .veil { background: color-mix(in srgb, var(--bg) 72%, transparent); }
 .confirm { background: var(--bg); border: 2px solid var(--fg); padding: 24px 28px 4px; margin: 24px; box-shadow: 8px 8px 0 color-mix(in srgb, var(--fg) 45%, transparent); }

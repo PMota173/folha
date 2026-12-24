@@ -530,6 +530,13 @@ impl Shelf {
         button.is_some_and(|button| button.grab_focus())
     }
 
+    pub fn take(&self, i: usize) {
+        let button = self.volumes.borrow().get(i).map(|volume| volume.button.clone());
+        button.inspect(|button| {
+            button.grab_focus();
+        });
+    }
+
     pub fn has_focus(&self) -> bool {
         self.widget.focus_child().is_some()
     }

@@ -26,6 +26,20 @@ pub fn set(language: usize) {
     }
 }
 
+/// The one the desktop is in, if the app has it.
+pub fn of_system() -> usize {
+    let names = glib::language_names();
+    closest(names.first().map_or("", |name| name.as_str()))
+}
+
+fn closest(name: &str) -> usize {
+    match name.split(['_', '.', '@']).next() {
+        Some("pt") => 1,
+        Some("es") => 2,
+        _ => 0,
+    }
+}
+
 /// Picks one of three: for English, Portuguese and Spanish.
 pub fn pick<T>(options: [T; 3]) -> T {
     options.into_iter().nth(CHOSEN.load(Relaxed)).expect("one for each language")
@@ -93,6 +107,11 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn knows_the_systems_language() {
+        assert_eq!(["pt_BR.UTF-8", "pt", "es_AR", "de_DE", "C", ""].map(closest), [1, 1, 2, 0, 0, 0]);
     }
 
     #[test]

@@ -2,7 +2,7 @@ use std::{fs, io, path::PathBuf, sync::atomic::{AtomicBool, AtomicUsize, Orderin
 
 use gtk4::{self as gtk, gdk, glib};
 
-use crate::{lang::tr, pen, state};
+use crate::{lang::tr, library, pen, state};
 
 /// What the reader can choose from. The names are saved, so they stay as they are.
 pub const NAMES: [&str; 15] = [
@@ -79,9 +79,23 @@ pub fn about(theme: usize) -> String {
     match theme {
         AUTOMATIC if dir().join("theme/colors.toml").exists() => tr("follows your Omarchy theme").into(),
         AUTOMATIC => tr("follows the system's light or dark mode").into(),
-        YOURS => t!("two colors of your choice, in {}", own().to_string_lossy().replace(&*glib::home_dir().to_string_lossy(), "~")),
+        YOURS => t!("two colors of your choice, in {}", library::tilde(&own())),
         _ => String::new(),
     }
+}
+
+/// Keeps the rules inside the app's window: GTK's own dialogs would come out unreadable with them.
+fn scoped(css: &str) -> String {
+    let bare: String = css.split("/*").enumerate().map(|(i, part)| if i == 0 { part } else { part.split_once("*/").map_or("", |(_, rest)| rest) }).collect();
+    let rule = |rule: &str| {
+        let (selectors, body) = rule.split_once('{')?;
+        let inside = |selector: &str| match selector.trim() {
+            "window" => "window.folha".to_owned(),
+            selector => format!(".folha {selector}"),
+        };
+        Some(format!("{} {{{body}}}\n", selectors.split(',').map(inside).collect::<Vec<_>>().join(", ")))
+    };
+    bare.split('}').filter_map(rule).collect()
 }
 
 /// Colors the window and everything drawn from now on.
@@ -150,7 +164,7 @@ impl Theme {
     }
 
     pub fn window_css(&self) -> String {
-        self.variables() + include_str!("window.css")
+        self.variables() + &scoped(include_str!("window.css"))
     }
 
     pub fn page_css(&self) -> String {
@@ -170,6 +184,13 @@ mod tests {
         assert_eq!(theme.foreground, "#a9b1d6");
         assert_eq!(theme.tones(), [[0xa9, 0xb1, 0xd6], [255; 3]]);
         assert_eq!(Theme::parse("não é toml", night()), night());
+    }
+
+    #[test]
+    fn styles_only_the_apps_window() {
+        assert_eq!(scoped("/* a, b */\nwindow { x: y; }\n.a, b:focus .c { z: f(1, 2); }\n"), "window.folha { x: y; }\n.folha .a, .folha b:focus .c { z: f(1, 2); }\n");
+        let css = scoped(include_str!("window.css"));
+        assert_eq!(css.matches('{').count(), include_str!("window.css").matches('{').count());
     }
 
     #[test]

@@ -12,8 +12,8 @@ MIRROR = "https://gutenberg.pglaf.org/cache/epub/{0}/pg{0}-images-3.epub"
 BOOKS = {
     "walden": (205, "", 0, 7), "pride": (1342, "", 1, 6), "sherlock": (1661, "", 3, 4), "moby": (2701, "", 6, 3),
     "eyre": (1260, "", 9, 2), "alice": (11, "", None, 0), "war": (132, "", None, 0), "meditations": (2680, "", None, 0),
-    "frankenstein": (84, "", None, 0), "disobedience": (71, "Artigos", None, 0), "proposal": (1080, "Artigos", None, 0),
-    "sense": (147, "Artigos", None, 0),
+    "frankenstein": (84, "", None, 0), "disobedience": (71, "Articles", None, 0), "proposal": (1080, "Articles", None, 0),
+    "sense": (147, "Articles", None, 0),
 }
 # The first of each book is also where it was left.
 QUOTES = [

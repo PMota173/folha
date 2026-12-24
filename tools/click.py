@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Clicks at X Y in the Wayland session of WAYLAND_DISPLAY, through a virtual pointer. Used by shots.sh."""
+"""Clicks at X Y, or drags from there to X2 Y2, in the Wayland session of WAYLAND_DISPLAY, through a virtual pointer. Used by shots.sh."""
+# X Y WIDTH HEIGHT [X2 Y2]
 import os, socket, struct, sys, time
 
 x, y, width, height = map(int, sys.argv[1:5])
@@ -35,7 +36,11 @@ send(2, 0, raw=struct.pack("=II", manager, len(text)) + text.ljust(-(-len(text) 
 send(4, 0, 0, 5)  # create_virtual_pointer, any seat -> 5
 time.sleep(0.3)  # The app has to notice that there is a mouse.
 now = lambda: int(time.monotonic() * 1000) & 0xFFFFFFFF
-for step in [(1, x, y, width, height), (2, 0x110, 1), (2, 0x110, 0)]:
+steps = [(1, x, y, width, height), (2, 0x110, 1), (2, 0x110, 0)]
+if len(sys.argv) > 5:
+    x2, y2 = map(int, sys.argv[5:7])
+    steps[2:2] = [(1, x + (x2 - x) * i // 12, y + (y2 - y) * i // 12, width, height) for i in range(1, 13)] + [(1, x2, y2, width, height)] * 5
+for step in steps:
     send(5, step[0], now(), *step[1:])
     send(5, 4)  # frame
     time.sleep(0.1)

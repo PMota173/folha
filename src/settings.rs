@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::{lang::tr, state};
+use crate::{lang::{self, tr}, state};
 
 /// A choice the reader can make about the page, and what each option means in CSS.
 struct Choice {
@@ -56,6 +56,8 @@ const CHOICES: [Choice; 8] = [
 pub const SIZE: usize = 1;
 pub const FOOTER: usize = 6;
 const LANGUAGE: usize = 7;
+/// The row of the books folder: the theme comes before the choices, and it comes after them.
+pub const BOOKS: usize = CHOICES.len() + 1;
 
 /// The chosen option of each choice.
 #[derive(Clone, Copy)]
@@ -66,7 +68,8 @@ impl Settings {
         let state = state::load(file).unwrap_or_default();
         Settings(std::array::from_fn(|i| {
             let Choice { key, options, default, .. } = &CHOICES[i];
-            state.setting(key).filter(|chosen| *chosen < options.len()).unwrap_or(*default)
+            let default = if i == LANGUAGE { lang::of_system() } else { *default };
+            state.setting(key).filter(|chosen| *chosen < options.len()).unwrap_or(default)
         }))
     }
 

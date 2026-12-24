@@ -2,7 +2,7 @@ use std::{fs, path::{Path, PathBuf}};
 
 use gtk4::glib;
 
-use crate::{lang::tr, epub::Epub, state::State};
+use crate::{article, lang::tr, epub::Epub, state::{self, State}};
 
 /// Deep enough for any shelf, and it stops links that point back up.
 const MAX_DEPTH: usize = 6;
@@ -12,7 +12,7 @@ pub struct Entry {
     pub path: PathBuf,
     /// What its position and highlights are saved under.
     pub key: String,
-    /// Folder inside ~/Books; empty for books at the top.
+    /// Folder inside the books folder; empty for books at the top.
     pub shelf: String,
     pub title: String,
     pub author: String,
@@ -25,8 +25,40 @@ pub struct Entry {
     pub error: Option<String>,
 }
 
+/// The reader's choice, or ~/Books.
 pub fn folder() -> PathBuf {
-    glib::home_dir().join("Books")
+    let state = state::load(&state::file()).unwrap_or_default();
+    state.name("books").map_or_else(|| glib::home_dir().join("Books"), PathBuf::from)
+}
+
+/// A path as people write it, with ~ for the home.
+pub fn tilde(path: &Path) -> String {
+    match path.strip_prefix(glib::home_dir()) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.display().to_string(),
+    }
+}
+
+/// Copies a book into the folder, unless it is there already. Says its title and whether it is new.
+pub fn add(root: &Path, file: &Path, known: &[Entry]) -> Result<(String, PathBuf, bool), String> {
+    let book = Epub::open(file)?;
+    let there = known.iter().find(|entry| entry.key == book.key && entry.path.starts_with(root)).map(|entry| entry.path.clone());
+    if let Some(path) = there.or_else(|| file.starts_with(root).then(|| file.to_owned())) {
+        return Ok((book.title, path, false));
+    }
+    let path = article::place(root, &file.file_stem().unwrap_or_default().to_string_lossy(), &book.key);
+    if path.exists() {
+        return Ok((book.title, path, false));
+    }
+    // Under another name until it is whole: the folder may be read meanwhile.
+    let half = root.join(format!(".folha-{}.tmp", std::process::id()));
+    let copied = fs::create_dir_all(root).and_then(|()| fs::copy(file, &half)).and_then(|_| fs::rename(&half, &path));
+    if let Err(e) = copied {
+        fs::remove_file(half).ok();
+        return Err(t!("I couldn't copy it: {}", e));
+    }
+    Ok((book.title, path, true))
 }
 
 fn find(dir: &Path, depth: usize, books: &mut Vec<PathBuf>) {
@@ -48,7 +80,7 @@ fn entry(root: &Path, path: PathBuf, state: &State) -> Entry {
     let shelf = path
         .parent()
         .and_then(|dir| dir.strip_prefix(root).ok())
-        .map_or_else(|| tr("outside ~/Books").into(), |dir| dir.to_string_lossy().into_owned());
+        .map_or_else(|| tr("in other folders").into(), |dir| dir.to_string_lossy().into_owned());
     match Epub::open(&path) {
         Ok(book) => {
             let position = state.position(&book.key);
@@ -100,10 +132,17 @@ mod tests {
 
         let entries = scan(&root, &state::load(&file).unwrap());
         let seen: Vec<_> = entries.iter().map(|e| (e.shelf.as_str(), e.title.as_str())).collect();
-        assert_eq!(seen, [("", "ruim.epub"), ("outside ~/Books", "Livro"), ("redes/tcp", "Livro")]);
+        assert_eq!(seen, [("", "ruim.epub"), ("in other folders", "Livro"), ("redes/tcp", "Livro")]);
         assert!(entries[0].error.is_some());
         assert_eq!(entries[2].percent, Some(30.0));
         assert_eq!(recent(&entries).len(), 2);
+
+        let shelf = root.join("novos");
+        let (title, path, new) = add(&shelf, &book, &entries).unwrap();
+        assert_eq!((title.as_str(), new, path.parent()), ("Livro", true, Some(shelf.as_path())));
+        assert!(!add(&shelf, &book, &[]).unwrap().2 && !add(&root, &book, &entries).unwrap().2);
+        assert!(add(&shelf, &root.join("ruim.epub"), &[]).is_err());
+        assert_eq!(fs::read_dir(&shelf).unwrap().count(), 1);
         fs::remove_dir_all(root).unwrap();
         fs::remove_file(book).unwrap();
     }

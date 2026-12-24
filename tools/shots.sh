@@ -4,7 +4,7 @@
 #   tools/shots.sh NAME WIDTHxHEIGHT THEME step...
 #
 # THEME is one of Omarchy's, or - for the current one. Steps, in order:
-#   k:KEY press    t:TEXT type (capitals too: t:J)    c:X,Y click    s:SECONDS wait    p:LABEL picture    x:COMMAND run in the test home
+#   k:KEY press    t:TEXT type (capitals too: t:J)    c:X,Y click    d:X,Y,X2,Y2 drag    s:SECONDS wait    p:LABEL picture    x:COMMAND run in the test home
 #
 #   tools/shots.sh note 1600x900 - k:Return s:2 k:f s:.5 p:notes
 #
@@ -55,6 +55,7 @@ for step in "$@"; do
     k:*) wtype -s 60 -k "$v" -s 40; sleep .1;;
     t:*) wtype -s 60 "$v" -s 40; sleep .3;;
     c:*) python3 "$ROOT/tools/click.py" ${v/,/ } ${SIZE/x/ }; sleep .2;;
+    d:*) v=${v//,/ }; set -- $v; python3 "$ROOT/tools/click.py" $1 $2 ${SIZE/x/ } $3 $4; sleep .3;;
     s:*) sleep "$v";;
     p:*) grim "$SHOTS/$NAME-$v.png" && echo "$SHOTS/$NAME-$v.png" >&3;;
     x:*) bash -c "$v";;

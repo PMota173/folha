@@ -109,7 +109,7 @@ cd folha
 
 This installs folha under `~/.local`, for your user only, and adds it to the app launcher.
 
-Put your `.epub` files in `~/Books` and open folha. Subfolders become sections in the library.
+Drag `.epub` files into the window, or put them in `~/Books`. Subfolders become sections in the library. You can choose another folder in the settings (`a`).
 
 <details>
 <summary>Optional dependencies</summary>

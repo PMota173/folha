@@ -15,7 +15,7 @@ use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 use crate::{lang::tr, epub::Epub, library, reader};
 
-pub const SHELF: &str = "Artigos";
+pub const SHELF: &str = "Articles";
 /// Some pages never stop loading; by then the text is there.
 const PATIENCE: Duration = Duration::from_secs(20);
 const MAX_IMAGES: usize = 200;
@@ -114,7 +114,7 @@ fn download(article: &Value, folder: &Path) -> Vec<Option<(Vec<u8>, String)>> {
 }
 
 /// A free file name for the book, or the one it already has.
-fn place(shelf: &Path, title: &str, key: &str) -> PathBuf {
+pub fn place(shelf: &Path, title: &str, key: &str) -> PathBuf {
     let clean: String = title.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     let clean: String = clean.trim_start_matches('.').chars().take(80).collect();

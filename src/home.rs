@@ -5,7 +5,7 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, path::{Path, PathBuf}, rc
 use gtk4::{self as gtk, gdk, glib, prelude::*};
 
 use crate::{
-    lang::{self, follow, tr},
+    lang::{self, tr},
     app::shelf_name,
     epub::{self, Epub},
     library::{self, Entry},
@@ -126,7 +126,6 @@ impl Home {
         let empty = gtk::Label::builder()
             .css_classes(["title"]).wrap(true).justify(gtk::Justification::Center)
             .halign(gtk::Align::Center).valign(gtk::Align::Center).build();
-        follow(&empty, |empty| empty.set_text(tr("Put .epub files in ~/Books and they show up here on the shelf.")));
         shelf.widget.add_overlay(&empty);
 
         let about = vertical("about");
@@ -245,6 +244,7 @@ impl Home {
         for (drawer, detail) in self.drawers.iter().zip(&details) {
             drawer.detail.set_text(detail);
         }
+        self.empty.set_text(&t!("Drop .epub files here, or put them in {}.", library::tilde(&library::folder())));
         self.empty.set_visible(items.is_empty());
         self.facts.replace(facts);
         if again || *self.items.borrow() != items {
@@ -274,6 +274,15 @@ impl Home {
             self.drawers[self.drawer.get()].button.grab_focus();
         }
         if self.in_drawers.get() { self.about_drawer(self.drawer.get()) }
+    }
+
+    /// Takes a book in hand.
+    pub fn hold(&self, path: &Path) {
+        let place = (0..).map_while(|i| self.shelf.item(i)).position(|item| item.path == path);
+        if let Some(i) = place {
+            self.in_drawers.set(false);
+            self.shelf.take(i);
+        }
     }
 
     /// Back to the books, on the last one read.
@@ -402,7 +411,8 @@ impl Home {
         let detail = self.drawers[i].detail.text();
         match i {
             0 => {
-                let mut shelves: Vec<_> = facts.entries.iter().map(|e| if e.shelf.is_empty() { "~/Books" } else { shelf_name(&e.shelf) }).collect();
+                let folder = library::tilde(&library::folder());
+                let mut shelves: Vec<_> = facts.entries.iter().map(|e| if e.shelf.is_empty() { folder.as_str() } else { shelf_name(&e.shelf) }).collect();
                 shelves.dedup();
                 self.write(&detail, "", tr("every book, by shelf"), "");
                 self.write_text(&shelves.join(" · "));

@@ -50,6 +50,10 @@ pub struct App {
     settings: Cell<Settings>,
     sheet: Panel,
     themes: Rc<Picker>,
+    /// A word about what just happened, on any screen.
+    notice: gtk::Label,
+    /// How many there were, for each to leave only at its own time.
+    notices: Cell<usize>,
     /// Whether what is slow to draw is about to take the theme's colors.
     drying: Cell<bool>,
     /// A piece of a page as the settings make it.
@@ -211,6 +215,7 @@ impl App {
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .title("folha")
+            .css_classes(["folha"])
             .default_width(1200)
             .default_height(860)
             .build();
@@ -245,10 +250,13 @@ impl App {
         }
         let confirm = Confirm::new();
         layers.add_overlay(&confirm.widget);
+        let notice = gtk::Label::builder()
+            .css_classes(["notice"]).wrap(true).halign(gtk::Align::Center).valign(gtk::Align::End).can_target(false).visible(false).build();
+        layers.add_overlay(&notice);
         window.set_child(Some(&layers));
 
         let this = Rc::new(App {
-            window, stack, home, time, list, card, nothing, search, problem, sheet, themes, sample, highlights, quotes, prompt, note,
+            window, stack, home, time, list, card, nothing, search, problem, sheet, themes, notice, sample, highlights, quotes, prompt, note,
             form, poster, picture, poster_hint,
             period: Cell::new(Period::this_month()),
             settings: Cell::new(settings),
@@ -256,6 +264,7 @@ impl App {
             confirm,
             leaving: Cell::new(false),
             drying: Cell::new(false),
+            notices: Cell::new(0),
             written: RefCell::default(),
             noting: RefCell::default(),
             prompt_hint,
@@ -293,7 +302,7 @@ impl App {
             let entries = app.entries.borrow();
             let shelf = |row: &gtk::ListBoxRow| entries.get(row.index() as usize).map(|e| e.shelf.clone());
             let name = shelf(row).filter(|_| before.is_none_or(|before| shelf(before) != shelf(row)));
-            let header = name.map(|name| label(if name.is_empty() { "~/Books" } else { shelf_name(&name) }, "section"));
+            let header = name.map(|name| if name.is_empty() { label(&library::tilde(&library::folder()), "section") } else { label(shelf_name(&name), "section") });
             row.set_header(header.as_ref());
         });
         let weak = Rc::downgrade(self);
@@ -317,7 +326,11 @@ impl App {
         let weak = Rc::downgrade(self);
         self.sheet.connect_chosen(move |row| {
             let Some(app) = weak.upgrade() else { return };
-            if row == 0 { app.themes.show(app.home.sample()) } else { app.close_layer() }
+            match row {
+                0 => app.themes.show(app.home.sample()),
+                settings::BOOKS => app.choose_folder(),
+                _ => app.close_layer(),
+            }
         });
         let weak = Rc::downgrade(self);
         self.note.connect_activate(move |note| {
@@ -368,6 +381,25 @@ impl App {
             app.reader.borrow().iter().for_each(|reader| reader.close_visit());
             glib::Propagation::Proceed
         });
+
+        let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        // Before the web view here too.
+        drop.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(self);
+        drop.connect_enter(move |_, _, _| {
+            weak.upgrade().inspect(|app| app.say(&t!("drop it to copy it to {}", library::tilde(&library::folder()))));
+            gdk::DragAction::COPY
+        });
+        let weak = Rc::downgrade(self);
+        drop.connect_leave(move |_| {
+            weak.upgrade().inspect(|app| app.notice.set_visible(false));
+        });
+        let weak = Rc::downgrade(self);
+        drop.connect_drop(move |_, files, _, _| {
+            let files = files.get::<gdk::FileList>().map(|files| files.files()).unwrap_or_default();
+            weak.upgrade().inspect(|app| app.add_books(files.iter().filter_map(|file| file.path()).collect())).is_some()
+        });
+        self.window.add_controller(drop);
 
         let keys = gtk::EventControllerKey::new();
         // Before the web view, which would swallow them.
@@ -440,6 +472,63 @@ impl App {
             _ => return false,
         };
         true
+    }
+
+    fn say(self: &Rc<Self>, text: &str) {
+        self.notice.set_text(text);
+        self.notice.set_visible(true);
+        let mine = self.notices.get() + 1;
+        self.notices.set(mine);
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local_once(std::time::Duration::from_secs(5), move || {
+            weak.upgrade().filter(|app| app.notices.get() == mine).inspect(|app| app.notice.set_visible(false));
+        });
+    }
+
+    /// Copies books to the folder and takes the last one in hand.
+    fn add_books(self: &Rc<Self>, files: Vec<PathBuf>) {
+        let (app, known) = (self.clone(), self.entries.borrow().clone());
+        glib::spawn_future_local(async move {
+            let add = move || {
+                let root = library::folder();
+                files.iter().map(|file| {
+                    let name = file.file_name().unwrap_or_default().to_string_lossy();
+                    library::add(&root, file, &known).map_err(|e| format!("{name}: {e}"))
+                }).collect::<Vec<_>>()
+            };
+            let Ok(done) = gio::spawn_blocking(add).await else { return };
+            let new = done.iter().flatten().filter(|(_, _, new)| *new).count();
+            let problems: Vec<_> = done.iter().filter_map(|done| done.as_ref().err().cloned()).collect();
+            let first = match done.iter().flatten().next_back() {
+                _ if new > 1 => t!("{} books added", new),
+                Some((title, _, _)) if new == 1 => t!("{} is on the shelf", title),
+                Some((title, _, _)) => t!("{} was already on the shelf", title),
+                None => String::new(),
+            };
+            app.say(&std::iter::once(first).filter(|first| !first.is_empty()).chain(problems).collect::<Vec<_>>().join("\n"));
+            if app.reader.borrow().is_none() {
+                app.refresh();
+                if let Some((_, path, _)) = done.iter().flatten().next_back().filter(|_| app.stack.can_focus()) {
+                    app.home.hold(path);
+                }
+            }
+        });
+    }
+
+    fn choose_folder(self: &Rc<Self>) {
+        let dialog = gtk::FileDialog::builder().title(tr("Books folder")).modal(true).build();
+        dialog.set_initial_folder(Some(&gio::File::for_path(library::folder())));
+        let app = self.clone();
+        dialog.select_folder(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
+            // Closing it without choosing is an error too.
+            let Some(folder) = chosen.ok().and_then(|folder| folder.path()) else { return };
+            let saved = folder.to_str().ok_or_else(|| std::io::Error::other("UTF-8")).and_then(|folder| state::save_setting(&state::file(), "books", folder));
+            if let Err(e) = saved {
+                return app.say(&t!("I couldn't save it: {}", e));
+            }
+            app.redraw(true);
+            app.show_settings(settings::BOOKS);
+        });
     }
 
     /// Reads the folder again and redraws the screens if something changed.
@@ -668,6 +757,10 @@ impl App {
                 }
                 _ => return self.sheet.key(key),
             };
+            if choice == settings::BOOKS {
+                self.choose_folder();
+                return Some(true);
+            }
             // The theme comes before the others.
             match choice.checked_sub(1) {
                 Some(choice) => self.change_setting(choice, step),
@@ -774,7 +867,9 @@ impl App {
         let swatches = theme::NAMES.iter().enumerate().map(swatch).collect::<String>();
         let end = if theme::chosen() + 1 == theme::NAMES.len() { "<b>]</b>" } else { " " };
         let theme = format!("<b>{:<14}</b>{swatches}{end} {}", tr("Theme"), tr(theme::NAMES[theme::chosen()]));
-        let rows = std::iter::once(Row { text: theme, ..Row::default() }).chain(self.settings.get().choices().map(row)).collect();
+        let folder = format!("<b>{:<14}</b> {}", tr("Books folder"), glib::markup_escape_text(&library::tilde(&library::folder())));
+        let folder = Row { text: folder, ..Row::default() };
+        let rows = std::iter::once(Row { text: theme, ..Row::default() }).chain(self.settings.get().choices().map(row)).chain([folder]).collect();
         self.cover_up(true);
         // With a book open, its page is the sample.
         self.sample.set_visible(self.reader.borrow().is_none() && self.window.height() >= 700);
@@ -793,7 +888,7 @@ impl App {
             page.set_height(-((height / (size * leading)) as i32).max(1));
             pen.put(&page, (room - width) / 2.0, 0.0, &pen.ink);
         });
-        self.sheet.show(tr("Settings"), "", tr("j k choose · h l change · enter shows the themes · esc closes"), rows, selected);
+        self.sheet.show(tr("Settings"), "", tr("j k choose · h l change · enter opens themes and folder · esc closes"), rows, selected);
     }
 
     fn change_theme(self: &Rc<Self>, step: isize) {
