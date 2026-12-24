@@ -5,7 +5,7 @@
 # folha
 
 **An EPUB reader for Linux that you drive from the keyboard.**<br>
-It uses two colors. Pick one of 13 themes, make your own, or let it follow the system. On [Omarchy](https://omarchy.org) it changes along with your theme.
+It uses two colors. Pick one of 13 themes, make your own, or let it follow the system.
 
 ![Rust](https://img.shields.io/badge/Rust-2024-222?logo=rust&logoColor=white)
 ![GTK](https://img.shields.io/badge/GTK-4.18+-222?logo=gtk&logoColor=white)
@@ -81,8 +81,8 @@ Diagrams and drawings are redrawn in the theme colors, so a dark page has no whi
 </td>
 <td valign="top">
 <img src="docs/claude.png" alt="An explanation of a passage below the page">
-<h3>Claude</h3>
-Select a passage and ask Claude to explain it, translate it or write a code example. This one is optional.
+<h3>Explanations</h3>
+Select a passage and ask Claude, Codex or OpenCode to explain it, translate it or give an example. Without any of them installed, the keys are not there.
 </td>
 </tr>
 </table>
@@ -113,13 +113,20 @@ Drag `.epub` files into the window, or put them in `~/Books`. Subfolders become 
 
 Highlights and summaries can also go to a folder of Markdown notes, one for each book. Choose it in the same place. folha only adds to a note, so you can write in them too.
 
+If you have Claude Code, Codex or OpenCode, the last row of the settings opens it in a terminal to set folha up with you. It uses `folha config`, which you can use too:
+
+```sh
+folha config              # lists the settings and their options
+folha config theme Nord   # the open window changes at once
+```
+
 <details>
 <summary>Optional dependencies</summary>
 
 | For | You need |
 | --- | --- |
 | Saving web articles (<kbd>n</kbd>) | `curl` |
-| Explaining and translating passages | the `claude` command from [Claude Code](https://claude.com/claude-code), signed in |
+| Explaining and translating passages | [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [OpenCode](https://opencode.ai), signed in |
 
 </details>
 
@@ -152,7 +159,7 @@ folha keeps its files in `~/.local/state/folha`:
 - `state.json` has your positions, bookmarks, highlights and settings. Back this one up.
 - `reading.jsonl` has the time spent on each page, one line per visit.
 
-There is no account and no telemetry. folha goes online only when you save an article or ask Claude about a passage. In that case Claude gets the passage, some of the text around it and the book's title. Books can't run scripts or load anything from the network.
+There is no account and no telemetry. folha goes online only when you save an article or ask an AI about a passage. In that case the one you chose gets the passage, some of the text around it and the book's title. Books can't run scripts or load anything from the network.
 
 ## Contributing
 

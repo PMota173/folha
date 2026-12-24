@@ -107,6 +107,19 @@ async fn follow_system(changed: Rc<impl Fn() + 'static>) {
 }
 
 fn main() -> glib::ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
+    if args.first().is_some_and(|first| first == "config") {
+        return match settings::command(&args[1..], &state::file()) {
+            Ok(said) => {
+                println!("{said}");
+                glib::ExitCode::SUCCESS
+            }
+            Err(wrong) => {
+                eprintln!("folha: {wrong}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
     let gtk_app = gtk::Application::builder()
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_OPEN)

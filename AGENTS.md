@@ -13,7 +13,7 @@ An EPUB reader in Rust, GTK 4 and WebKitGTK 6. The bar is the level of Omarchy's
 | Reading time | `log.rs` (records), `stats.rs` (interprets), `time.rs`, `poster.rs`, `report.rs` |
 | Drawing | `pen.rs`, `dither.rs`, `ruler.rs`, `theme.rs` (colors), `themes.rs` (choosing them) |
 | Data | `epub.rs`, `state.rs`, `settings.rs`, `notes.rs` (Markdown notes) |
-| Outside the app | `article.rs` and `article.js` (web), `assistant.rs` (the `claude` command), `dictionary.rs` |
+| Outside the app | `article.rs` and `article.js` (web), `assistant.rs` (Claude, Codex or OpenCode) and `setup.md` (what they are told to set folha up), `dictionary.rs` |
 | Texts | `lang.rs`, `words.rs` |
 
 ## Lines of work

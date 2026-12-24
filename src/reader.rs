@@ -63,7 +63,7 @@ pub struct Reader {
     /// The view and its status line, under the panel.
     layout: gtk::Box,
     panel: Panel,
-    /// Dictionary and Claude's answers, with the page in sight.
+    /// Dictionary and the AI's answers, with the page in sight.
     answer: Panel,
     /// Words on the page, to complete what is typed.
     words: RefCell<Vec<String>>,
@@ -481,9 +481,9 @@ impl Reader {
             Key::Escape | Key::v | Key::q => return self.stop_choosing(),
             Key::Return | Key::KP_Enter => return self.highlight(false),
             Key::n => return self.highlight(true),
-            Key::e => return self.ask_claude(Question::Explain),
-            Key::t => return self.ask_claude(Question::Translate),
-            Key::c => return self.ask_claude(Question::Example),
+            Key::e => return self.ask_ai(Question::Explain),
+            Key::t => return self.ask_ai(Question::Translate),
+            Key::c => return self.ask_ai(Question::Example),
             _ => return,
         };
         self.run(&format!("folha.move({step}, {shift})"), |_| {});
@@ -576,8 +576,9 @@ impl Reader {
         self.answer.write(&if text.is_empty() { tr("I couldn't find that word.").into() } else { text.join("\n\n") });
     }
 
-    /// Sends the chosen passage, with some of the text around it, to Claude.
-    fn ask_claude(self: &Rc<Self>, question: Question) {
+    /// Sends the chosen passage, with some of the text around it, to the AI.
+    fn ask_ai(self: &Rc<Self>, question: Question) {
+        let Some(tool) = assistant::chosen() else { return };
         let reader = self.clone();
         self.run("JSON.stringify([folha.chosen(), folha.around()])", move |chosen| {
             let chosen = chosen.and_then(|c| serde_json::from_str::<(String, String)>(&c).ok());
@@ -585,7 +586,7 @@ impl Reader {
             let Ok((_, _, passage)) = serde_json::from_str::<(u64, u64, String)>(&chosen) else { return };
             reader.stop_choosing();
             reader.layout.set_can_focus(false);
-            reader.answer.show_text(question.name(), tr("asking Claude…"), tr("esc cancels"));
+            reader.answer.show_text(question.name(), &t!("asking {}…", assistant::TOOLS[tool].1), tr("esc cancels"));
             let cancel = gio::Cancellable::new();
             reader.question.replace(cancel.clone());
             glib::spawn_future_local(async move {
@@ -750,14 +751,15 @@ impl Reader {
     fn show_keys(&self) {
         self.layout.set_can_focus(false);
         self.targets.take();
+        let mut understand = vec![("f", "notes and links on the page"), ("w", "dictionary (or double-click a word)")];
+        if assistant::chosen().is_some() {
+            understand.extend([("v e", "explain the passage with AI"), ("v t", "translate the passage with AI"), ("v c", "an example of the passage with AI")]);
+        }
         self.panel.show_keys(tr("Keys"), tr("esc back"), &[
             ("Pages", &[("j  space", "next"), ("k", "previous"), ("J  K", "next and previous chapter"), ("0–9", "to a tenth of the book"), ("backspace", "back to before the jump")]),
             ("Go to", &[("t", "contents, with the pages of each chapter"), ("/", "search the book"), ("b", "bookmarks"), ("d", "highlights")]),
             ("Keep", &[("m", "bookmark the page or remove it"), ("v", "pick a passage to highlight"), ("r", "chapter summary")]),
-            ("Understand", &[
-                ("f", "notes and links on the page"), ("w", "dictionary (or double-click a word)"), ("v e", "explain the passage with Claude"),
-                ("v t", "translate the passage with Claude"), ("v c", "code example from Claude"),
-            ]),
+            ("Understand", &understand),
             ("Appearance", &[("a", "settings"), ("+  −", "text size"), ("z", "hide the footer or show it"), ("s", "time and pace in this book")]),
             ("Leave", &[("esc", "home"), ("q", "quit")]),
         ]);
@@ -950,7 +952,11 @@ impl Reader {
         self.left.set_text(&self.time_left.get().map_or(String::new(), |left| t!("~{} left", stats::duration(left.max(60.0)))));
         if self.choosing.get() {
             self.status.set_text("");
-            self.place.set_markup(&hint(tr("j k choose · J K extend · enter highlights · n note · e explains · t translates · c example")));
+            self.place.set_markup(&hint(if assistant::chosen().is_some() {
+                tr("j k choose · J K extend · enter highlights · n note · e explains · t translates · c example")
+            } else {
+                tr("j k choose · J K extend · enter highlights · n note")
+            }));
         } else if !self.notice.borrow().is_empty() {
             self.place.set_text(&self.notice.borrow());
         } else if page.section.is_empty() {

@@ -6,6 +6,7 @@ use crate::{
     confirm::{self, Confirm},
     lang::{self, follow, tr},
     article::{self, SHELF},
+    assistant,
     card::Card,
     epub::{self, Epub},
     form::Form,
@@ -52,6 +53,9 @@ pub struct App {
     themes: Rc<Picker>,
     /// A word about what just happened, on any screen.
     notice: gtk::Label,
+    /// The settings as last seen in the file, which `folha config` changes too.
+    known: RefCell<serde_json::Value>,
+    watch: RefCell<Option<gio::FileMonitor>>,
     /// How many there were, for each to leave only at its own time.
     notices: Cell<usize>,
     /// Whether what is slow to draw is about to take the theme's colors.
@@ -265,6 +269,8 @@ impl App {
             leaving: Cell::new(false),
             drying: Cell::new(false),
             notices: Cell::new(0),
+            known: RefCell::new(state::load(&state::file()).unwrap_or_default().settings().clone()),
+            watch: RefCell::default(),
             written: RefCell::default(),
             noting: RefCell::default(),
             prompt_hint,
@@ -328,6 +334,7 @@ impl App {
             let Some(app) = weak.upgrade() else { return };
             match row {
                 0 => app.themes.show(app.home.sample()),
+                settings::ASSISTANT => app.close_layer(),
                 settings::BOOKS.. => app.open_setting(row),
                 _ => app.close_layer(),
             }
@@ -381,6 +388,16 @@ impl App {
             app.reader.borrow().iter().for_each(|reader| reader.close_visit());
             glib::Propagation::Proceed
         });
+
+        let watch = gio::File::for_path(state::file()).monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE);
+        if let Ok(watch) = &watch {
+            let weak = Rc::downgrade(self);
+            watch.connect_changed(move |_, _, _, _| {
+                weak.upgrade().inspect(|app| app.settings_changed());
+            });
+        }
+        // It stops when dropped.
+        self.watch.replace(watch.ok());
 
         let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
         // Before the web view here too.
@@ -529,6 +546,11 @@ impl App {
             settings::NOTES => {
                 let start = notes::folder().unwrap_or_else(glib::home_dir);
                 self.choose_folder(tr("Notes folder"), "notes", start, |app| app.show_settings(settings::NOTES));
+            }
+            settings::SET_UP => {
+                if let Err(e) = assistant::set_up() {
+                    self.say(&e);
+                }
             }
             _ => {
                 self.sheet.widget.set_visible(false);
@@ -788,6 +810,13 @@ impl App {
                 }
                 _ => return self.sheet.key(key),
             };
+            if choice == settings::ASSISTANT {
+                if let Err(e) = assistant::change(step) {
+                    self.say(&t!("I couldn't save it: {}", e));
+                }
+                self.show_settings(choice);
+                return Some(true);
+            }
             if choice >= settings::BOOKS {
                 self.open_setting(choice);
                 return Some(true);
@@ -903,11 +932,20 @@ impl App {
         let theme = format!("<b>{:<14}</b>{swatches}{end} {}", tr("Theme"), tr(theme::NAMES[theme::chosen()]));
         let plain = |name: &str, value: &str| Row { text: format!("<b>{name:<14}</b> {}", glib::markup_escape_text(value)), ..Row::default() };
         let questions = state::load(&state::file()).unwrap_or_default().questions();
-        let others = [
+        let (found, helper) = (assistant::found(), assistant::chosen());
+        let mut others = vec![
             plain(tr("Books folder"), &library::tilde(&library::folder())),
             plain(tr("Notes folder"), &notes::folder().map_or_else(|| tr("not chosen yet").into(), |folder| library::tilde(&folder))),
             plain(tr("Questions"), &if questions.is_empty() { tr("none, one free field").into() } else { questions.join(" · ") }),
         ];
+        match helper {
+            Some(tool) => {
+                let names = found.iter().map(|tool| assistant::TOOLS[*tool].1).collect();
+                others.push(row((tr("AI"), names, found.iter().position(|other| *other == tool).unwrap_or(0))));
+                others.push(plain(tr("Set up"), &t!("with {}, which asks what you like and changes the settings", assistant::TOOLS[tool].1)));
+            }
+            None => others.push(plain(tr("AI"), tr("install Claude Code, Codex or OpenCode to use this"))),
+        }
         let rows = std::iter::once(Row { text: theme, ..Row::default() }).chain(self.settings.get().choices().map(row)).chain(others).collect();
         self.cover_up(true);
         // With a book open, its page is the sample.
@@ -963,6 +1001,36 @@ impl App {
         if let Err(e) = settings.change(choice, step, &state::file()) {
             eprintln!("folha: couldn't save the setting: {e}");
         }
+        self.wear(settings);
+    }
+
+    /// Something outside may have changed the settings, like `folha config`.
+    fn settings_changed(self: &Rc<Self>) {
+        let state = state::load(&state::file()).unwrap_or_default();
+        // The themes' shelf shows one that isn't saved yet.
+        if self.themes.is_open() || *self.known.borrow() == *state.settings() {
+            return;
+        }
+        let books = self.known.replace(state.settings().clone())["books"] != state.settings()["books"];
+        let before = theme::chosen();
+        theme::restore();
+        if theme::chosen() != before {
+            theme::paint();
+            self.theme_changed();
+        }
+        let settings = Settings::load(&state::file());
+        if settings != self.settings.get() {
+            self.wear(settings);
+        }
+        if books && self.reader.borrow().is_none() {
+            self.refresh();
+        }
+        if self.sheet.is_open() {
+            self.show_settings(self.sheet.selected().unwrap_or(0));
+        }
+    }
+
+    fn wear(self: &Rc<Self>, settings: Settings) {
         let renamed = settings.language() != self.settings.replace(settings).language();
         self.dress();
         if renamed {

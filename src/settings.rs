@@ -1,6 +1,9 @@
 use std::path::Path;
 
-use crate::{lang::{self, tr}, state};
+use gtk4::glib;
+use serde_json::Value;
+
+use crate::{assistant, lang::{self, tr}, library, notes, state, theme};
 
 /// A choice the reader can make about the page, and what each option means in CSS.
 struct Choice {
@@ -62,9 +65,11 @@ const LANGUAGE: usize = 7;
 pub const BOOKS: usize = CHOICES.len() + 1;
 pub const NOTES: usize = BOOKS + 1;
 pub const QUESTIONS: usize = NOTES + 1;
+pub const ASSISTANT: usize = QUESTIONS + 1;
+pub const SET_UP: usize = ASSISTANT + 1;
 
 /// The chosen option of each choice.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Settings([usize; CHOICES.len()]);
 
 impl Settings {
@@ -124,6 +129,57 @@ impl Settings {
     }
 }
 
+/// `folha config`: lists the settings or changes one, from the terminal. In English, as the names that are saved.
+pub fn command(args: &[String], file: &Path) -> Result<String, String> {
+    let state = state::load(file).map_err(|e| e.to_string())?;
+    let choices = Settings::load(file);
+    let assistants = assistant::TOOLS.map(|(command, _)| command);
+    let Some((name, value)) = args.split_first() else {
+        let mut lines = vec![
+            format!("theme = {}\n    {}", state.name("theme").unwrap_or(theme::NAMES[0]), theme::NAMES.join(" | ")),
+        ];
+        lines.extend(CHOICES.iter().zip(choices.0).map(|(choice, chosen)| {
+            format!("{} = {}\n    {}", choice.key, choice.options[chosen].0, choice.options.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(" | "))
+        }));
+        lines.push(format!("books = {}\n    a folder", library::folder().display()));
+        lines.push(format!("notes = {}\n    a folder", notes::folder().map_or("none".into(), |folder| folder.display().to_string())));
+        lines.push(format!("questions = {}\n    one argument for each, or \"\" for none", Value::from(state.questions())));
+        lines.push(format!("assistant = {}\n    {}", assistant::chosen().map_or("none", |tool| assistants[tool]), assistants.join(" | ")));
+        return Ok(lines.join("\n"));
+    };
+    let wanted = value.join(" ");
+    let pick = |options: &[&str]| {
+        let place = options.iter().position(|option| option.to_lowercase() == wanted.to_lowercase());
+        place.ok_or_else(|| format!("{name} can be: {}", options.join(" | ")))
+    };
+    if value.is_empty() {
+        return Err(format!("say what {name} should be; `folha config` lists the options"));
+    }
+    let new: Value = match name.as_str() {
+        "theme" => {
+            theme::restore();
+            let before = theme::chosen();
+            theme::choose(pick(&theme::NAMES)?);
+            theme::keep(before).map_err(|e| e.to_string())?;
+            return Ok(format!("theme = {}", theme::NAMES[theme::chosen()]));
+        }
+        "books" | "notes" => {
+            let path = wanted.strip_prefix("~/").map_or_else(|| wanted.clone().into(), |rest| glib::home_dir().join(rest));
+            let path = path.canonicalize().ok().filter(|path| path.is_dir()).ok_or_else(|| format!("there is no folder {wanted}"))?;
+            path.to_str().ok_or("the name of that folder isn't UTF-8")?.into()
+        }
+        "questions" => value.iter().map(|question| question.trim()).filter(|question| !question.is_empty()).collect(),
+        "assistant" => assistants[pick(&assistants)?].into(),
+        _ => match CHOICES.iter().find(|choice| choice.key == name) {
+            Some(choice) => pick(&choice.options.iter().map(|(name, _)| *name).collect::<Vec<_>>())?.into(),
+            None => return Err(format!("there is no setting {name}; `folha config` lists them")),
+        },
+    };
+    let said = if let Some(choice) = CHOICES.iter().find(|choice| choice.key == name) { choice.options[new.as_u64().unwrap_or(0) as usize].0.into() } else { new.to_string() };
+    state::save_setting(file, name, new).map_err(|e| e.to_string())?;
+    Ok(format!("{name} = {said}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +198,23 @@ mod tests {
         let css = Settings::load(&file).css();
         assert!(css.contains("--size: 28px;") && css.contains("'Noto Serif'"));
         assert_eq!(Settings::load(&file).sample(), ("Noto Serif", 28.0, 28.0 * 42.0, 1.6));
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn changes_from_the_terminal_only_to_what_exists() {
+        let file = std::env::temp_dir().join(format!("folha-config-{}.json", std::process::id()));
+        let run = |line: &[&str]| command(&line.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), &file);
+        assert_eq!(run(&["font", "Sans", "serif"]).unwrap(), "font = sans serif");
+        assert_eq!(run(&["books", "/tmp"]).unwrap(), "books = \"/tmp\"");
+        run(&["questions", "Why?", "", "So what?"]).unwrap();
+        for wrong in [&["size", "99"][..], &["books", "/nowhere/at/all"], &["highlights", "x"], &["size"], &["assistant", "sh"]] {
+            assert!(run(wrong).is_err(), "{wrong:?}");
+        }
+        let state = state::load(&file).unwrap();
+        assert_eq!((state.setting("font"), state.setting("size"), state.name("books")), (Some(2), None, Some("/tmp")));
+        assert_eq!(state.questions(), ["Why?", "So what?"]);
+        assert!(run(&[]).unwrap().contains("font = sans serif\n    the book's | serif"));
         std::fs::remove_file(file).unwrap();
     }
 }

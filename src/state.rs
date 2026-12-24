@@ -162,6 +162,11 @@ impl State {
         self.0["settings"][name].as_str()
     }
 
+    /// All the settings, to tell whether any changed.
+    pub fn settings(&self) -> &Value {
+        &self.0["settings"]
+    }
+
     /// What the reader wants to be asked in a summary.
     pub fn questions(&self) -> Vec<String> {
         self.0["settings"]["questions"].as_array().into_iter().flatten().filter_map(|question| Some(question.as_str()?.to_owned())).collect()
