@@ -19,82 +19,74 @@ It uses two colors. Pick one of 13 themes, make your own, or let it follow the s
 
 ## What it is
 
-folha is inspired by the firmware people write for small e-ink readers, like CrossPoint and CrossInk. It uses only the two main colors of your theme, dotted patterns where other apps use gray, and a key for everything.
+folha is inspired by the firmware people write for small e-ink readers, like CrossPoint and CrossInk. Everything has a key, and everything is drawn in the two main colors of your theme, with dotted patterns where other apps use gray.
 
 Your books stand on a shelf. The longer a book is, the thicker its spine, and a ribbon shows how far you have read. Press <kbd>enter</kbd> and you are back on the page where you stopped.
 
-## Themes
+## Features
 
-Press `a` and then `enter` to see the themes. Covers and the pictures inside the books take the theme's colors too. The automatic one follows your Omarchy theme or, on other desktops, the light or dark mode. For your own, write two colors in `~/.config/folha/theme.toml`:
+### The whole book takes your theme
+
+Covers, diagrams and drawings are redrawn in the theme's two colors, so a dark page has no white boxes in it. If you prefer the original pictures, there is a setting for that. There are 13 themes. The automatic one follows your Omarchy theme or, on other desktops, the light or dark mode.
+
+<img src="docs/themes.png" alt="The same shelf in six themes, dark and light">
+
+<details>
+<summary>Make your own theme</summary>
+
+Write two colors in `~/.config/folha/theme.toml`:
 
 ```toml
 background = "#203020"
 foreground = "#ffe0a0"
 ```
 
-<img src="docs/themes.png" alt="The same shelf in six themes, dark and light">
+To choose a theme, press <kbd>a</kbd> and then <kbd>enter</kbd>.
 
-## Features
+</details>
+
+### Chapters drawn to scale
+
+In the table of contents, each square is a page. You can see what you have read, what is left, and whether the next chapter fits before bed. While you read, the ruler at the bottom does the same for the whole book and estimates the minutes left in the chapter.
+
+<img src="docs/contents.png" alt="A table of contents with one square per page, filled in up to where the reader is">
+
+### A record of your reading
+
+folha keeps track of when you read, for how long and how fast, and which books took the time. At the end of the month or the year, it fits on a poster you can save as an image.
 
 <table>
 <tr>
-<td width="50%" valign="top">
-<img src="docs/reading.png" alt="A page of Walden with a highlighted passage">
-<h3>Reading</h3>
-Pick the font, size, margins and line spacing while looking at the page. <kbd>z</kbd> hides the footer if you want only the text.
-</td>
-<td width="50%" valign="top">
-<img src="docs/contents.png" alt="A table of contents with one square per page">
-<h3>Contents and progress</h3>
-See what you have read, what is left, and which chapters are long. Press <kbd>enter</kbd> to jump to one.
-</td>
-</tr>
-<tr>
-<td valign="top">
-<img src="docs/library.png" alt="The library with each book's length and progress">
-<h3>Library</h3>
-Type to filter by title, author or folder. Each book shows its length and how far you got.
-</td>
-<td valign="top">
-<img src="docs/highlights.png" alt="Highlights with notes in the margin">
-<h3>Highlights and notes</h3>
-All your highlights in one place, with your notes beside them. Copy them as Markdown or save them in a notes folder, such as an Obsidian vault.
-</td>
-</tr>
-<tr>
-<td valign="top">
-<img src="docs/time.png" alt="A calendar of reading sessions by day and hour">
-<h3>Reading time</h3>
-When you read, for how long, how fast, and which books took the time. It also estimates how much is left in the chapter.
-</td>
-<td valign="top">
-<img src="docs/review.png" alt="A month of reading as a printed poster">
-<h3>Monthly and yearly review</h3>
-Your month or year of reading on one page. <kbd>g</kbd> saves it as an image.
-</td>
-</tr>
-<tr>
-<td valign="top">
-<img src="docs/figure.png" alt="A pen drawing in Jane Eyre, drawn in the theme's ink">
-<h3>Pictures</h3>
-Diagrams and drawings are redrawn in the theme colors, so a dark page has no white boxes. You can switch back to the original colors in the settings.
-</td>
-<td valign="top">
-<img src="docs/claude.png" alt="An explanation of a passage below the page">
-<h3>Explanations</h3>
-Select a passage and ask Claude, Codex or OpenCode to explain it, translate it or give an example. Without any of them installed, the keys are not there.
-</td>
+<td width="50%"><img src="docs/time.png" alt="A calendar of reading sessions by day and hour"></td>
+<td width="50%"><img src="docs/review.png" alt="A month of reading as a printed poster"></td>
 </tr>
 </table>
 
-Other things it does:
+### Highlights you can take with you
 
-- Opens footnotes below the page, so you don't lose your place
-- Shows two pages side by side in a wide window
-- Saves web articles as books
-- Looks English words up offline, in Portuguese, Spanish, French, German or Italian. You download only the dictionaries you want, 1 to 3 MB each
-- Keeps a summary of each chapter, free or answering questions you write yourself, and can ask for one when you finish
-- Speaks English, Portuguese and Spanish
+All your highlights are on one screen, with your notes beside them. Copy them as Markdown, or send them to a folder of notes such as an Obsidian vault, where each book gets its own file. folha only adds to a note, so you can write in it too.
+
+<img src="docs/highlights.png" alt="Highlights from several books, one with a note in the margin">
+
+### And also
+
+**On the page**
+
+- Footnotes open below the text, so you keep your place
+- A wide window shows two pages side by side
+- Font, size, margins and line spacing change while you look at the page
+
+**When you want to understand more**
+
+- An English to Portuguese dictionary that works offline
+- Claude, Codex or OpenCode can [explain or translate a passage](docs/claude.png), if you have one of them
+- A summary for each chapter, free or answering questions you wrote yourself
+
+**Around the books**
+
+- Web articles saved as books, on the same shelf
+- A [library](docs/library.png) you filter by typing a title, author or folder
+- An interface in English, Portuguese or Spanish, starting with your system's language
 
 ## Install
 
@@ -109,9 +101,7 @@ cd folha
 
 This installs folha under `~/.local`, for your user only, and adds it to the app launcher.
 
-Drag `.epub` files into the window, or put them in `~/Books`. Subfolders become sections in the library. You can choose another folder in the settings (`a`).
-
-Highlights and summaries can also go to a folder of Markdown notes, one for each book. Choose it in the same place. folha only adds to a note, so you can write in them too.
+Drag `.epub` files into the window, or put them in `~/Books`. Subfolders become sections in the library. You can choose another folder in the settings (<kbd>a</kbd>), and also the one for your Markdown notes.
 
 If you have Claude Code, Codex or OpenCode, the last row of the settings opens it in a terminal to set folha up with you. It uses `folha config`, which you can use too:
 
