@@ -11,9 +11,11 @@ An EPUB reader and bookshelf for Linux, with the look of an e-ink screen. It is 
 - **The reading belongs to the reader.** Plain files on their computer, notes in Markdown, no account and no telemetry.
 - **The network is used only when asked:** saving an article, downloading a dictionary or the free classic, asking the AI.
 
-It is not a bookstore, a sync service, an EPUB editor, a converter or a social network.
+It is not a bookstore, an EPUB editor, a converter or a social network. Syncing between computers may come one day, but not for now.
 
 ## How it speaks
+
+The line that introduces it, everywhere, is **"A bookshelf for your Linux desktop"**: "Uma estante de livros para o seu Linux", "Un estante de libros para tu Linux".
 
 Like someone who made the app and is telling you what it does. Plain and calm, a little warm, never selling.
 
