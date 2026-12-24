@@ -430,7 +430,7 @@ impl Home {
                     n => plural(n, tr("highlight"), tr("highlights")).unwrap_or_default(),
                 };
                 let how = tr("while reading, v picks a passage and enter saves it");
-                self.write(&title, "", if counts.is_empty() { how } else { &"" }, "");
+                self.write(&title, "", if counts.is_empty() { how } else { "" }, "");
                 if !counts.is_empty() {
                     self.under.set_text(&counts.join(", "));
                 }

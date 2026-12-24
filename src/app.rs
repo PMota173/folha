@@ -556,18 +556,39 @@ impl App {
             return true;
         }
         match key {
-            Key::q => return self.window.close() == (),
-            Key::a => return self.show_settings(0) == (),
-            Key::d => return self.show_highlights(0) == (),
-            Key::s => return self.show_numbers() == (),
-            Key::plus | Key::equal | Key::KP_Add => return self.change_setting(settings::SIZE, 1) == (),
-            Key::minus | Key::KP_Subtract => return self.change_setting(settings::SIZE, -1) == (),
+            Key::q => {
+                self.window.close();
+                return true;
+            }
+            Key::a => {
+                self.show_settings(0);
+                return true;
+            }
+            Key::d => {
+                self.show_highlights(0);
+                return true;
+            }
+            Key::s => {
+                self.show_numbers();
+                return true;
+            }
+            Key::plus | Key::equal | Key::KP_Add => {
+                self.change_setting(settings::SIZE, 1);
+                return true;
+            }
+            Key::minus | Key::KP_Subtract => {
+                self.change_setting(settings::SIZE, -1);
+                return true;
+            }
             Key::z if self.reader.borrow().is_some() => {
                 let step = if self.settings.get().hides_footer() { -1 } else { 1 };
                 self.change_setting(settings::FOOTER, step);
                 return true;
             }
-            Key::Escape if screen.as_deref() != Some("home") => return self.show_home() == (),
+            Key::Escape if screen.as_deref() != Some("home") => {
+                self.show_home();
+                return true;
+            }
             _ => {}
         }
         if self.reader.borrow().is_some() {
@@ -577,7 +598,10 @@ impl App {
             return true;
         }
         match key {
-            Key::n => self.ask_link() == (),
+            Key::n => {
+                self.ask_link();
+                true
+            }
             Key::slash => {
                 if !in_library {
                     self.show_library();
@@ -931,8 +955,14 @@ impl App {
             let period = self.period.get();
             let period = match key {
                 Key::q => return None,
-                Key::Down => return Some(self.time.step(1) == ()),
-                Key::Up => return Some(self.time.step(-1) == ()),
+                Key::Down => {
+                    self.time.step(1);
+                    return Some(true);
+                }
+                Key::Up => {
+                    self.time.step(-1);
+                    return Some(true);
+                }
                 _ if self.time.is_of_book() => return Some(true),
                 Key::Left => period.moved(-1),
                 Key::Right => period.moved(1),
@@ -1542,11 +1572,9 @@ impl App {
         let app = self.clone();
         self.window.clipboard().read_text_async(gio::Cancellable::NONE, move |text| {
             let copied = text.ok().flatten().filter(|text| text.contains("://"));
-            if let Some(url) = copied.and_then(|text| article::address(&text)).filter(|_| app.linking.get()) {
-                if app.note.text().is_empty() {
-                    app.note.set_text(&url);
-                    app.note.set_position(-1);
-                }
+            if let Some(url) = copied.and_then(|text| article::address(&text)).filter(|_| app.linking.get() && app.note.text().is_empty()) {
+                app.note.set_text(&url);
+                app.note.set_position(-1);
             }
         });
     }

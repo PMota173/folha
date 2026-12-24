@@ -316,7 +316,7 @@ impl Welcome {
             this.at.set(if there { to } else { next });
             canvas.queue_draw();
             let gone = this.leaving.get() && this.age.get() >= LIFT.0 + LIFT.1 * (this.steps() - 1) as f32;
-            if !gone && !(there && this.is_still()) {
+            if !(gone || there && this.is_still()) {
                 return glib::ControlFlow::Continue;
             }
             this.moving.set(false);

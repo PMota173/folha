@@ -720,7 +720,7 @@ impl Reader {
             if found.iter().any(|(other, _)| *other == base) {
                 continue;
             }
-            let meanings: Vec<_> = meanings.into_iter().map(|meaning| glib::markup_escape_text(meaning)).collect();
+            let meanings: Vec<_> = meanings.into_iter().map(glib::markup_escape_text).collect();
             found.push((base, format!("<b>{}</b>  {}", glib::markup_escape_text(base), meanings.join(" · "))));
             if found.len() == 4 {
                 break;

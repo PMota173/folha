@@ -61,12 +61,12 @@ pub fn every(text: &'static str) -> [&'static str; 3] {
 }
 
 /// Puts each part in its `{}`.
-pub fn fill(text: &str, parts: &[String]) -> String {
+pub fn fill(text: &str, parts: &[&dyn std::fmt::Display]) -> String {
     let mut parts = parts.iter();
     let mut pieces = text.split("{}");
     let mut full = pieces.next().unwrap_or_default().to_owned();
     for piece in pieces {
-        full += parts.next().map_or("", String::as_str);
+        full += &parts.next().map(ToString::to_string).unwrap_or_default();
         full += piece;
     }
     full
@@ -83,7 +83,7 @@ pub fn follow<W: IsA<glib::Object>>(widget: &W, write: impl Fn(&W) + 'static) {
 
 /// `tr` for a text with parts to fill in.
 macro_rules! t {
-    ($text:literal $(, $part:expr)* $(,)?) => { $crate::lang::fill($crate::lang::tr($text), &[$($part.to_string()),*]) };
+    ($text:literal $(, $part:expr)* $(,)?) => { $crate::lang::fill($crate::lang::tr($text), &[$(&$part),*]) };
 }
 
 #[cfg(test)]
@@ -126,6 +126,6 @@ mod tests {
 
     #[test]
     fn fills_the_holes_in_order() {
-        assert_eq!(fill("{} of {}!", &["{}".into(), "b".into()]), "{} of b!");
+        assert_eq!(fill("{} of {}!", &[&"{}", &"b"]), "{} of b!");
     }
 }

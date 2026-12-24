@@ -49,7 +49,7 @@ pub fn thousands(number: f64) -> String {
     let digits = (number.round() as u64).to_string();
     let mut text = String::new();
     for (i, digit) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             text += lang::pick([",", ".", "."]);
         }
         text.push(digit);
@@ -67,7 +67,7 @@ pub fn best_hour(totals: &Totals) -> Option<String> {
 }
 
 pub fn best_day(totals: &Totals) -> Option<&'static str> {
-    peak(&totals.weekdays).map(|day| weekday(day))
+    peak(&totals.weekdays).map(weekday)
 }
 
 pub fn pace_text(pace: Option<f64>) -> String {

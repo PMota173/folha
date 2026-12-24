@@ -194,6 +194,7 @@ impl Pen {
         width
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn paragraph(&self, text: &str, x: f32, y: f32, width: f32, lines: i32, size: f32, bold: bool) {
         let layout = self.layout(text, size, bold);
         layout.set_width((width.max(1.0) * pango::SCALE as f32) as i32);
@@ -213,6 +214,7 @@ fn path(points: &[(f32, f32)]) -> gsk::PathBuilder {
 }
 
 type Draw = Box<dyn Fn(&Pen, f32, f32)>;
+type Resized = Box<dyn Fn(i32, i32)>;
 
 mod imp {
     use super::*;
@@ -220,7 +222,7 @@ mod imp {
     #[derive(Default)]
     pub struct Canvas {
         pub draw: RefCell<Option<Draw>>,
-        pub resized: RefCell<Option<Box<dyn Fn(i32, i32)>>>,
+        pub resized: RefCell<Option<Resized>>,
     }
 
     #[glib::object_subclass]
