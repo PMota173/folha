@@ -30,21 +30,35 @@ pub fn number(name: &str) -> Option<&str> {
 /// Space above the blocks for the mark of where the reading is.
 pub const MARK: f32 = 12.0;
 
+/// The least room for each chapter to have a box of its own.
+const STRIP: f32 = 22.0;
+
 pub fn draw(pen: &Pen, x: f32, width: f32, height: f32, blocks: &[Block], percent: f64, numbers: bool) {
     let whole = [Block { name: String::new(), start: 0.0, end: 100.0 }];
     let blocks = if blocks.is_empty() { &whole } else { blocks };
-    let at = |percent: f64| x + width * (percent / 100.0).clamp(0.0, 1.0) as f32;
-    let gap = if width / blocks.len() as f32 > 8.0 { 3.0 } else { 1.0 };
+    // Whole pixels, or the thin gaps come out blurred.
+    let at = |percent: f64| (x + width * (percent / 100.0).clamp(0.0, 1.0) as f32).round();
+    // With too many chapters for a box each, the rest of the book is one strip with a notch between chapters.
+    let strip = width / (blocks.len() as f32) < STRIP;
+    let gap = if strip { 1.0 } else { 3.0 };
     let here = at(percent);
+    let faint = pen.faint(0.4);
+    if strip {
+        pen.pattern(Pattern::Fine, here, MARK, x + width - here, height);
+        pen.fill(here, MARK + height, x + width - here, 1.0, &faint);
+    }
     let mut free = x;
     for block in blocks {
         let (from, to) = (at(block.start), at(block.end) - if block.end < 99.9 { gap } else { 0.0 });
         let to = to.max(from + 1.0);
         let read = here.clamp(from, to);
-        pen.pattern(Pattern::Fine, read, MARK, to - read, height);
-        if to - from > 4.0 {
+        if strip {
+            if from > here {
+                pen.fill(from.round(), MARK + height, 1.0, 4.0, &pen.faint(0.65));
+            }
+        } else {
+            pen.pattern(Pattern::Fine, read, MARK, to - read, height);
             // An outline, so that a short chapter doesn't get lost between two dots.
-            let faint = pen.faint(0.4);
             for (x, y, width, height) in [(read, MARK, to - read, 1.0), (read, MARK + height - 1.0, to - read, 1.0), (read, MARK, 1.0, height), (to - 1.0, MARK, 1.0, height)] {
                 pen.fill(x, y, width.min(to - read), height, &faint);
             }

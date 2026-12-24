@@ -34,6 +34,8 @@ rm -rf "$current"; mkdir -p "$current"
 if [ "$theme" = - ]; then from=$HOME/.local/state/omarchy/current/theme; else from=$HOME/.local/share/omarchy/themes/$theme; fi
 cp -rL "$from" "$current/theme"
 cp -r "$root/data/fonts" "$RUN/home/.local/share/fonts"
+# Rules here can replace the app's font.
+mkdir -p "$RUN/home/.config"; cp -rL "$HOME/.config/fontconfig" "$RUN/home/.config/" 2>/dev/null
 cat > "$RUN/sway.conf" <<END
 output HEADLESS-1 resolution $SIZE position 0 0
 default_border none

@@ -19,7 +19,7 @@ const CHOICES: [Choice; 6] = [
             ("serif", "'Noto Serif', serif"),
             ("sans serif", "'Noto Sans', sans-serif"),
             ("mono", "monospace"),
-            ("typewriter", "'Courier Prime', monospace"),
+            ("typewriter", "'Courier Prime'"),
         ],
         default: 0,
     },
