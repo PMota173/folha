@@ -40,7 +40,7 @@ pub async fn save(url: &str) -> Result<(PathBuf, usize)> {
         let folder = glib::mkdtemp(std::env::temp_dir().join("folha-XXXXXX")).ok_or(tr("I couldn't create a temporary folder"))?;
         let images = download(&article, &folder);
         fs::remove_dir_all(&folder).ok();
-        let shelf = library::folder().join(SHELF);
+        let shelf = shelf(&library::folder());
         let missing = images.iter().filter(|image| image.is_none()).count();
         Ok((write(&article, &images, &shelf)?, missing))
     })
@@ -114,6 +114,18 @@ fn download(article: &Value, folder: &Path) -> Vec<Option<(Vec<u8>, String)>> {
 }
 
 /// A free file name for the book, or the one it already has.
+/// Whether a folder's name is the articles', however the reader writes it.
+pub fn is_shelf(name: &str) -> bool {
+    name.eq_ignore_ascii_case(SHELF)
+}
+
+/// The folder of the articles: the one that is there or, without any, a new one.
+fn shelf(books: &Path) -> PathBuf {
+    let folders = fs::read_dir(books).into_iter().flatten().filter_map(|entry| Some(entry.ok()?.path()));
+    let mut there = folders.filter(|path| path.is_dir() && path.file_name().and_then(|name| name.to_str()).is_some_and(is_shelf));
+    there.next().unwrap_or_else(|| books.join(SHELF))
+}
+
 pub fn place(shelf: &Path, title: &str, key: &str) -> PathBuf {
     let clean: String = title.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -195,6 +207,16 @@ fn write(article: &Value, images: &[Option<(Vec<u8>, String)>], shelf: &Path) ->
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn keeps_the_folder_as_the_reader_wrote_it() {
+        let books = std::env::temp_dir().join(format!("folha-shelf-{}", std::process::id()));
+        fs::create_dir_all(&books).unwrap();
+        assert_eq!(shelf(&books), books.join("Articles"));
+        fs::create_dir(books.join("articles")).unwrap();
+        assert_eq!(shelf(&books), books.join("articles"));
+        fs::remove_dir_all(books).unwrap();
+    }
 
     #[test]
     fn tells_addresses_from_other_text() {

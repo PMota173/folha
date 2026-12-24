@@ -5,7 +5,7 @@ use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 use crate::{
     confirm::{self, Confirm},
     lang::{self, follow, tr},
-    article::{self, SHELF},
+    article,
     assistant,
     card::Card,
     epub::{self, Epub},
@@ -85,7 +85,7 @@ pub struct App {
 
 /// The shelf of articles has the same name on the disk in every language.
 pub fn shelf_name(shelf: &str) -> &str {
-    if shelf == article::SHELF { tr("Articles") } else { shelf }
+    if article::is_shelf(shelf) { tr("Articles") } else { shelf }
 }
 
 /// Height of the sample page in the settings.
@@ -116,7 +116,7 @@ fn progress(percent: Option<f64>) -> String {
 
 /// The address of a saved article. Some books have an address for identifier too.
 fn article_address<'a>(path: &Path, key: &'a str) -> Option<&'a str> {
-    let saved = path.parent().and_then(Path::file_name).is_some_and(|shelf| shelf == SHELF);
+    let saved = path.parent().and_then(Path::file_name).and_then(|shelf| shelf.to_str()).is_some_and(article::is_shelf);
     key.split('|').next().filter(|address| saved && address.starts_with("http"))
 }
 
