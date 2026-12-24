@@ -51,7 +51,7 @@ Several people or agents can work together: each in their own worktree, with sma
 
 ```
 cargo test
-cargo clippy          # 10 old errors are already there; don't add any
+cargo clippy          # GitHub refuses warnings
 tools/shots.sh name 1600x900 - k:Return s:2 k:f s:.5 p:notes
 ```
 

@@ -2,6 +2,10 @@
 name = "folha"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.92"
+license = "GPL-3.0-only"
+description = "An EPUB reader for Linux"
+repository = "https://github.com/PMota173/folha"
 
 [dependencies]
 gtk4 = { version = "0.11", features = ["v4_18"] }

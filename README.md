@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="data/dev.pmota.folha.svg" width="96" alt="">
+<img src="data/io.github.pmota173.folha.svg" width="96" alt="">
 
 # folha
 
@@ -152,19 +152,7 @@ There is no account and no telemetry. folha goes online only when you save an ar
 
 ## Contributing
 
-The app is Rust and GTK, with some JavaScript for the pages. Read [`AGENTS.md`](AGENTS.md) first: it explains where things are, the design rules and how to test a change. It works for people and for coding agents.
-
-```sh
-cargo run --release
-cargo test
-```
-
-You can take screenshots without touching your own library. This downloads a few public-domain books, invents some reading history and runs the app on a hidden screen (it needs `sway`, `grim` and `wtype`):
-
-```sh
-tools/sample_reader.py
-FOLHA_PROFILE=target/reader tools/shots.sh home 1280x800 retro-82 p:1
-```
+The app is Rust and GTK, with some JavaScript for the pages. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains how to report a problem, build folha and test a change.
 
 ## Credits
 
@@ -173,3 +161,7 @@ FOLHA_PROFILE=target/reader tools/shots.sh home 1280x800 retro-82 p:1
 - The dictionaries join [WikDict](https://www.wikdict.com) and [Wiktionary](https://www.wiktionary.org), under [CC BY-SA](data/dictionary/README.md).
 - [Courier Prime](https://quoteunquoteapps.com/courierprime/) is by Alan Dague-Greene (OFL).
 - The books in the pictures are in the public domain, from [Project Gutenberg](https://www.gutenberg.org). The reading history in them is invented.
+
+## License
+
+[GPL 3](LICENSE).

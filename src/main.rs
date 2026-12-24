@@ -36,7 +36,7 @@ use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 use app::App;
 use gtk4::{self as gtk, gio, glib, prelude::*};
 
-const APP_ID: &str = "dev.pmota.folha";
+const APP_ID: &str = "io.github.pmota173.folha";
 
 /// Colors the window now and again whenever the theme in use changes: Omarchy's, the system's or the reader's own.
 fn follow_theme(gtk_app: &gtk::Application, current: Rc<RefCell<Option<Rc<App>>>>) {

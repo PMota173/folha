@@ -16,10 +16,14 @@ fi
 cargo build --release --locked
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
 install -Dm755 target/release/folha "$HOME/.local/bin/folha"
-install -Dm644 data/dev.pmota.folha.svg "$share/icons/hicolor/scalable/apps/dev.pmota.folha.svg"
-install -Dm644 data/dev.pmota.folha.desktop "$share/applications/dev.pmota.folha.desktop"
+install -Dm644 data/io.github.pmota173.folha.svg "$share/icons/hicolor/scalable/apps/io.github.pmota173.folha.svg"
+install -Dm644 data/io.github.pmota173.folha.desktop "$share/applications/io.github.pmota173.folha.desktop"
 # The launcher may not look in ~/.local/bin.
-sed -i "s|^Exec=folha|Exec=\"$HOME/.local/bin/folha\"|" "$share/applications/dev.pmota.folha.desktop"
+sed -i "s|^Exec=folha|Exec=\"$HOME/.local/bin/folha\"|" "$share/applications/io.github.pmota173.folha.desktop"
+# Its name before 0.2.
+rm -f "$share/applications/dev.pmota.folha.desktop" "$share/icons/hicolor/scalable/apps/dev.pmota.folha.svg"
+# So that .epub files open with it.
+if command -v update-desktop-database >/dev/null; then update-desktop-database -q "$share/applications"; fi
 for font in data/fonts/*.ttf; do
   install -Dm644 "$font" "$share/fonts/folha/${font##*/}"
 done
