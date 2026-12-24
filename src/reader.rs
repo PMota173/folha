@@ -47,18 +47,29 @@ enum Peek {
 
 /// What the bar goes without in a narrow window, from the first to go. `?` has them all.
 const EXTRA: [usize; 6] = [6, 5, 4, 7, 3, 1];
+/// The same while choosing a passage, with an assistant and without.
+const EXTRA_CHOOSING: [&[usize]; 2] = [&[4, 5, 3, 2, 6, 1], &[2, 3, 1]];
 
 /// As much of the bar as there is room for.
-fn fit(bar: &str, fits: impl Fn(&str) -> bool) -> String {
+fn fit(bar: &str, extra: &[usize], fits: impl Fn(&str) -> bool) -> String {
     let mut parts: Vec<_> = bar.split(" · ").map(Some).collect();
     let text = |parts: &[Option<&str>]| parts.iter().flatten().copied().collect::<Vec<_>>().join(" · ");
-    for extra in EXTRA {
+    for extra in extra {
         if fits(&text(&parts)) {
             break;
         }
-        parts[extra] = None;
+        parts[*extra] = None;
     }
     text(&parts)
+}
+
+/// What can be done with a chosen passage.
+fn passage_keys() -> &'static str {
+    if assistant::chosen().is_some() {
+        tr("enter highlights · n note · e explains · t translates · c example · y copies")
+    } else {
+        tr("enter highlights · n note · y copies")
+    }
 }
 
 /// What the reader needs the app to ask.
@@ -124,10 +135,11 @@ pub struct Reader {
     trail: RefCell<Vec<(usize, u64)>>,
     /// Whether text to highlight is being chosen.
     choosing: Cell<bool>,
-    /// What can be done with the chosen text, beside it.
+    /// What can be done with the text chosen with the mouse, beside it. With the keys that is in the bar: the menu
+    /// would be over the lines to choose next.
     menu: gtk::Label,
     /// Left, top and bottom of the chosen text in the view.
-    chosen_at: Cell<[i32; 3]>,
+    chosen_at: Cell<Option<[i32; 3]>>,
     /// What can be done with the book, in place of the chapter's name.
     bar: gtk::Label,
     wanted: Cell<Bar>,
@@ -541,6 +553,7 @@ impl Reader {
         if self.loading.get() {
             return;
         }
+        self.chosen_at.take();
         let reader = self.clone();
         self.run("folha.choose()", move |some| {
             if some.as_deref() == Some("true") {
@@ -582,16 +595,10 @@ impl Reader {
     /// Puts what can be done with the chosen text right under it, or over it when there is no room.
     fn show_menu(&self) {
         let (width, height) = (self.view.width(), self.view.height());
-        let [left, top, bottom] = self.chosen_at.get();
-        if !self.choosing.get() || width == 0 {
+        let Some([left, top, bottom]) = self.chosen_at.get().filter(|_| self.choosing.get() && width > 0) else {
             return self.menu.set_visible(false);
-        }
-        let keys = if assistant::chosen().is_some() {
-            tr("enter highlights · n note · e explains · t translates · c example · y copies")
-        } else {
-            tr("enter highlights · n note · y copies")
         };
-        self.menu.set_markup(&hint(keys));
+        self.menu.set_markup(&hint(passage_keys()));
         self.menu.set_visible(true);
         // Measures count the margins.
         self.menu.set_margin_start(0);
@@ -622,6 +629,8 @@ impl Reader {
             Key::y => return self.copy(),
             _ => return,
         };
+        self.chosen_at.take();
+        self.show_status();
         self.run(&format!("folha.move({step}, {shift})"), |_| {});
     }
 
@@ -1001,7 +1010,7 @@ impl Reader {
         } else if let Some(link) = message["link"].as_str() {
             if message["note"] == true { self.show_links(Some(link)) } else { self.follow(link) }
         } else if let Some(at) = message["at"].as_array() {
-            self.chosen_at.set(std::array::from_fn(|i| at.get(i).and_then(Value::as_f64).unwrap_or(0.0) as i32));
+            self.chosen_at.set(Some(std::array::from_fn(|i| at.get(i).and_then(Value::as_f64).unwrap_or(0.0) as i32)));
             self.show_menu();
         } else if let Some(picked) = message["picked"].as_bool() {
             self.choosing.set(picked);
@@ -1124,9 +1133,17 @@ impl Reader {
         self.status.set_text(&page.status);
         self.left.set_visible(!keys);
         self.left.set_text(&self.time_left.get().map_or(String::new(), |left| t!("~{} left", stats::duration(left.max(60.0)))));
+        // The padding, the space between the two, and the numbers.
+        let room = || self.layout.width() - 48 - 28 - self.status.measure(gtk::Orientation::Horizontal, -1).1;
+        let fits = |text: &str| self.bar.create_pango_layout(Some(text)).pixel_size().0 <= room();
         if self.choosing.get() {
             self.status.set_text("");
-            self.bar.set_markup(&hint(tr("↑ ↓ choose · shift ↑ ↓ extend · esc back")));
+            let moves = tr("↑ ↓ choose · shift ↑ ↓ extend · esc back");
+            self.bar.set_markup(&hint(&if self.chosen_at.get().is_some() {
+                moves.to_owned()
+            } else {
+                fit(&format!("{} · {moves}", passage_keys()), EXTRA_CHOOSING[usize::from(assistant::chosen().is_none())], fits)
+            }));
         } else if !self.notice.borrow().is_empty() {
             self.place.set_text(&self.notice.borrow());
         } else if page.section.is_empty() {
@@ -1135,10 +1152,7 @@ impl Reader {
             self.place.set_text(&page.section);
         }
         if bar {
-            // The padding, the space between the two, and the numbers.
-            let room = self.layout.width() - 48 - 28 - self.status.measure(gtk::Orientation::Horizontal, -1).1;
-            let fits = |text: &str| self.bar.create_pango_layout(Some(text)).pixel_size().0 <= room;
-            self.bar.set_markup(&hint(&fit(tr("t contents · / search · v highlight · w dictionary · f notes · m bookmark · r summary · a settings · ? keys · esc back"), fits)));
+            self.bar.set_markup(&hint(&fit(tr("t contents · / search · v highlight · w dictionary · f notes · m bookmark · r summary · a settings · ? keys · esc back"), &EXTRA, fits)));
         }
     }
 
@@ -1272,8 +1286,10 @@ mod tests {
     #[test]
     fn a_narrow_bar_keeps_the_essential() {
         let bar = "t contents · / search · v highlight · w dictionary · f notes · m bookmark · r summary · a settings · ? keys · esc back";
-        assert_eq!(super::fit(bar, |_| true), bar);
-        assert_eq!(super::fit(bar, |text| text.len() < 60), "t contents · / search · v highlight · ? keys · esc back");
-        assert_eq!(super::fit(bar, |_| false), "t contents · v highlight · ? keys · esc back");
+        assert_eq!(super::fit(bar, &super::EXTRA, |_| true), bar);
+        assert_eq!(super::fit(bar, &super::EXTRA, |text| text.len() < 60), "t contents · / search · v highlight · ? keys · esc back");
+        assert_eq!(super::fit(bar, &super::EXTRA, |_| false), "t contents · v highlight · ? keys · esc back");
+        let choosing = "enter highlights · n note · y copies · ↑ ↓ choose · shift ↑ ↓ extend · esc back";
+        assert_eq!(super::fit(choosing, super::EXTRA_CHOOSING[1], |_| false), "enter highlights · shift ↑ ↓ extend · esc back");
     }
 }

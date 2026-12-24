@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- While you choose a passage with the keys, what you can do with it is in the bar below. The menu that covered the next lines now shows only for the mouse.
+
 ## 0.2.1
 
 - folha is also a Flatpak, so it runs on Ubuntu 24.04, Linux Mint 22 and Debian 12 too. It has everything but the AI, and shares your reading and settings with a folha installed the other way.

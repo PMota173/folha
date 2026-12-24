@@ -54,7 +54,7 @@ From there, <kbd>r</kbd> opens a review of the month or year, and <kbd>g</kbd> s
 
 ### Highlights and notes
 
-Drag over a passage, or press <kbd>v</kbd> to select a sentence. A small menu opens beside it: <kbd>enter</kbd> highlights, <kbd>n</kbd> writes a note and <kbd>y</kbd> copies. On the home screen, <kbd>d</kbd> lists the highlights from all your books. There, <kbd>y</kbd> copies them as Markdown and <kbd>o</kbd> adds them to the book's note in your Obsidian vault, or in any other folder of Markdown files.
+Drag over a passage, or press <kbd>v</kbd> to select a sentence. What you can do with it shows beside the mouse, or in the bar below when you use the keys: <kbd>enter</kbd> highlights, <kbd>n</kbd> writes a note and <kbd>y</kbd> copies. On the home screen, <kbd>d</kbd> lists the highlights from all your books. There, <kbd>y</kbd> copies them as Markdown and <kbd>o</kbd> adds them to the book's note in your Obsidian vault, or in any other folder of Markdown files.
 
 <img src="docs/highlights.png" alt="Highlights from several books, one with a note in the margin">
 

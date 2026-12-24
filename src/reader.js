@@ -209,10 +209,10 @@
   }
 
   // The parts the selection goes from and to, or the exact text chosen with the mouse.
-  let anchor = 0, head = 0, exact = null, picking = false;
-  // Where the chosen text is on the screen, for what can be done with it to stay beside it.
+  let anchor = 0, head = 0, exact = null, picking = false, pointed = false;
+  // Where the text chosen with the mouse is on the screen, for what can be done with it to stay beside it.
   function tell() {
-    if (!picking || getSelection().isCollapsed) return;
+    if (!picking || !pointed || getSelection().isCollapsed) return;
     const boxes = Array.from(getSelection().getRangeAt(0).getClientRects()).filter((box) => box.width && box.left < innerWidth && box.right > 0);
     if (boxes.length) send({ at: [Math.min(...boxes.map((box) => box.left)), Math.min(...boxes.map((box) => box.top)), Math.max(...boxes.map((box) => box.bottom))] });
   }
@@ -367,8 +367,9 @@
   globalThis.folha = {
     go,
     relayout,
-    // Starts choosing text, from the mouse selection or the first sentence of the page. False if there is none.
-    choose() {
+    // Starts choosing text, from what is selected or the first sentence of the page. False if there is none.
+    choose(mouse = false) {
+      pointed = mouse;
       split();
       if (!parts.length) return false;
       const selection = getSelection();
@@ -383,6 +384,7 @@
     },
     move(step, extend) {
       exact = null;
+      pointed = false;
       head = Math.min(Math.max(head + step, 0), parts.length - 1);
       if (!extend) anchor = head;
       select(...chosen());
@@ -507,7 +509,7 @@
   document.addEventListener("mousedown", drop);
   document.addEventListener("mouseup", (event) => {
     if (event.button || event.detail > 1 || !ready() || !getSelection().toString().trim()) return;
-    if (folha.choose()) send({ picked: true });
+    if (folha.choose(true)) send({ picked: true });
   });
 
   document.addEventListener("dblclick", () => {
