@@ -23,6 +23,7 @@ Several people or agents can work together: each in their own branch or worktree
 - **Interface and usability:** `*.css`, `panel.rs`, `home.rs`, `shelf.rs`, `card.rs`, `quotes.rs`, `time.rs`, `poster.rs` and the keys in `reader.rs`.
 - **Security:** whatever comes from outside is hostile. Start with `epub.rs` (zip and XML), the `folha://` scheme and `reader.js` (a book must not run scripts or reach the network), `article.rs` (links and `curl`), `assistant.rs` (what goes on the command line) and `notes.rs` (paths inside the notes folder).
 - **Voice:** `words.rs`, `setup.md`, `README.md`, `CHANGELOG.md` and the app's page in `data/`, following `DECISIONS.md`.
+- **Outreach:** how people find folha, install it and open their first book: `README.md`, the releases, the app's page in `data/` and where to tell people about it. It writes drafts and never posts: the maintainer does. No bought or traded stars and no pretending to be a reader. What it suggests for the app goes through `DECISIONS.md` like anything else.
 - **Performance:** `library.rs` and `epub.rs` (opening many books), `reader.js` (`measure`, `findOffset` and `left_from` walk the whole chapter), `shelf.rs` and `dither.rs` (covers).
 
 `app.rs`, `reader.rs`, `reader.js` and `words.rs` belong to everyone: change only the part you need and don't reformat the rest. Security and performance work doesn't change how things look; if it has to, show before and after in pictures.
