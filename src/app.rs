@@ -21,12 +21,13 @@ use crate::{
     quotes::{Book, Quotes},
     reader::{Ask, Reader},
     report,
+    options::{self, Control, Line, Options},
     settings::{self, Settings},
     shelf::cover_dots,
     state::{self, Highlight, State, Summary},
     stats::{self, Period},
     theme::{self, Theme},
-    themes::{self, Picker},
+    themes::Picker,
     time::Time,
     welcome::{self, Welcome},
 };
@@ -64,7 +65,7 @@ pub struct App {
     /// Whether what is slow to draw is about to take the theme's colors.
     drying: Cell<bool>,
     /// A piece of a page as the settings make it.
-    sample: Canvas,
+    options: Rc<Options>,
     highlights: Panel,
     quotes: Rc<Quotes>,
     /// What the highlights panel shows.
@@ -82,8 +83,6 @@ pub struct App {
     /// Whether the prompt is asking for an article's address.
     linking: Cell<bool>,
     downloading: Cell<bool>,
-    /// Whether the sheet shows the dictionaries instead of the settings.
-    picking: Cell<bool>,
     /// The dictionary on its way, by its place in the list.
     fetching: Cell<Option<usize>>,
     /// The article just saved, to open with an empty address.
@@ -95,8 +94,6 @@ pub fn shelf_name(shelf: &str) -> &str {
     if article::is_shelf(shelf) { tr("Articles") } else { shelf }
 }
 
-/// Height of the sample page in the settings.
-const SAMPLE: i32 = 150;
 pub const SAMPLE_TEXT: &str = "A book is a quiet room. You leave it in the middle of a sentence and, when you come back, the light is still on, the chair is where it was, and the next word is waiting for you as if no time had gone by at all.";
 
 /// How long a quote rests before it comes back.
@@ -232,9 +229,7 @@ impl App {
             .build();
 
         let sheet = Panel::sheet();
-        let sample = Canvas::new(-1, SAMPLE);
-        sample.set_overflow(gtk::Overflow::Hidden);
-        sheet.widget.insert_child_after(&sample, sheet.widget.first_child().as_ref());
+        let options = Options::new();
         let highlights = Panel::new();
         highlights.open_on_double_click();
         let quotes = Quotes::new(&highlights);
@@ -261,7 +256,7 @@ impl App {
         let poster_hint = foot("status");
         poster.append(&picture);
         poster.append(&poster_hint);
-        for layer in [&highlights.widget, &time.widget, &poster, &form.widget, &sheet.widget, &themes.widget, &welcome.widget, &prompt] {
+        for layer in [&highlights.widget, &time.widget, &poster, &form.widget, &options.widget, &sheet.widget, &themes.widget, &welcome.widget, &prompt] {
             layers.add_overlay(layer);
         }
         let confirm = Confirm::new();
@@ -272,7 +267,7 @@ impl App {
         window.set_child(Some(&layers));
 
         let this = Rc::new(App {
-            window, stack, home, time, list, card, nothing, search, problem, sheet, themes, welcome, notice, sample, highlights, quotes, prompt, note,
+            window, stack, home, time, list, card, nothing, search, problem, sheet, themes, welcome, notice, options, highlights, quotes, prompt, note,
             form, poster, picture, poster_hint,
             period: Cell::new(Period::this_month()),
             settings: Cell::new(settings),
@@ -288,7 +283,6 @@ impl App {
             prompt_hint,
             linking: Cell::new(false),
             downloading: Cell::new(false),
-            picking: Cell::default(),
             fetching: Cell::default(),
             saved: RefCell::default(),
             entries: RefCell::default(),
@@ -352,14 +346,12 @@ impl App {
         });
         let weak = Rc::downgrade(self);
         self.sheet.connect_chosen(move |row| {
-            let Some(app) = weak.upgrade() else { return };
-            match row {
-                _ if app.picking.get() => app.pick_dictionary(row),
-                0 => app.themes.show(app.home.sample()),
-                settings::BOOKS.. if row != settings::ASSISTANT => app.open_setting(row),
-                // A click beside the options only takes the row. Enter is in `layer_key`.
-                _ => {}
-            }
+            weak.upgrade().inspect(|app| app.pick_dictionary(row));
+        });
+        let weak = Rc::downgrade(self);
+        self.options.connect_opened(move |row| {
+            // A click beside the options only takes the row.
+            weak.upgrade().filter(|_| row == 0 || settings::opens(row)).inspect(|app| app.open_setting(row));
         });
         let weak = Rc::downgrade(self);
         self.note.connect_activate(move |note| {
@@ -459,6 +451,9 @@ impl App {
             }
             return;
         }
+        if let Some((_, rows)) = name.strip_prefix("group ").and_then(|group| settings::GROUPS.get(group.parse::<usize>().ok()?)) {
+            return self.show_settings(rows[0]);
+        }
         use gdk::Key;
         let Some(key) = panel::key_named(name) else { return };
         let focus = gtk::prelude::GtkWindowExt::focus(&self.window);
@@ -495,19 +490,26 @@ impl App {
 
     /// Goes straight to an option of the settings.
     fn set_option(self: &Rc<Self>, row: usize, option: usize) {
-        let step = |now: usize| option as isize - now as isize;
-        match row.checked_sub(1) {
-            None => self.change_theme(step(theme::chosen())),
-            _ if row == settings::ASSISTANT => {
-                let now = assistant::found().iter().position(|tool| Some(*tool) == assistant::chosen()).unwrap_or(0);
-                if let Err(e) = assistant::change(step(now)) {
+        let now = match row {
+            0 => theme::chosen(),
+            settings::ASSISTANT => assistant::found().iter().position(|tool| Some(*tool) == assistant::chosen()).unwrap_or(0),
+            _ if settings::opens(row) => return,
+            _ => self.settings.get().chosen(row),
+        };
+        self.nudge(row, option as isize - now as isize);
+    }
+
+    /// Changes a row of the settings to an option some steps away.
+    fn nudge(self: &Rc<Self>, row: usize, step: isize) {
+        match row {
+            0 => self.change_theme(step),
+            settings::ASSISTANT => {
+                if let Err(e) = assistant::change(step) {
                     self.say(&t!("I couldn't save it: {}", e));
                 }
             }
-            Some(choice) => {
-                let now = self.settings.get().choices().nth(choice).map(|(_, _, now)| now);
-                now.inspect(|now| self.change_setting(choice, step(*now)));
-            }
+            _ if settings::opens(row) => return,
+            _ => self.change_setting(row - 1, step),
         }
         self.show_settings(row);
     }
@@ -631,6 +633,7 @@ impl App {
     /// The settings that aren't a choice between a few options.
     fn open_setting(self: &Rc<Self>, row: usize) {
         match row {
+            0 => self.themes.show(self.home.sample()),
             settings::BOOKS => self.choose_folder(tr("Books folder"), "books", library::folder(), |app| {
                 app.redraw(true);
                 app.show_settings(settings::BOOKS);
@@ -641,7 +644,7 @@ impl App {
             }
             settings::DICTIONARIES => self.show_dictionaries(0),
             settings::WELCOME => {
-                self.sheet.widget.set_visible(false);
+                self.options.widget.set_visible(false);
                 self.show_welcome();
             }
             settings::SET_UP => {
@@ -650,15 +653,13 @@ impl App {
                 }
             }
             _ => {
-                self.sheet.widget.set_visible(false);
+                self.options.widget.set_visible(false);
                 self.form.show_questions(&state::load(&state::file()).unwrap_or_default().questions());
             }
         }
     }
 
     fn show_dictionaries(self: &Rc<Self>, selected: usize) {
-        self.picking.set(true);
-        self.sample.set_visible(false);
         let chosen = dictionary::chosen().map(|dictionary| dictionary.code);
         let row = |(i, dictionary): (usize, &Dictionary)| {
             let name = settings::language_name(dictionary.code);
@@ -714,7 +715,7 @@ impl App {
 
     /// Follows a download, if they are still in sight.
     fn show_dictionaries_again(self: &Rc<Self>) {
-        if self.sheet.is_open() && self.picking.get() {
+        if self.sheet.is_open() {
             self.show_dictionaries(self.sheet.selected().unwrap_or(0));
         }
     }
@@ -890,7 +891,7 @@ impl App {
         if self.welcome.is_open() {
             return self.welcome.key(key).then_some(true);
         }
-        let open = self.prompt.is_visible() || self.form.is_open() || self.themes.is_open() || self.sheet.is_open() || self.poster.is_visible()
+        let open = self.prompt.is_visible() || self.form.is_open() || self.themes.is_open() || self.sheet.is_open() || self.options.is_open() || self.poster.is_visible()
             || self.time.is_open() || self.highlights.is_open();
         if open && key == Key::Escape {
             match self.unsaved() {
@@ -965,48 +966,30 @@ impl App {
         }
         if self.sheet.is_open() {
             let choice = self.sheet.selected().unwrap_or(0);
-            if self.picking.get() {
-                let Some(dictionary) = dictionary::ALL.get(choice).filter(|dictionary| key == Key::x && dictionary.is_here()) else {
-                    return self.sheet.key(key);
-                };
-                // Without asking: enter brings it back.
-                if let Err(e) = dictionary.remove() {
-                    self.say(&t!("I couldn't remove it: {}", e));
-                }
-                self.show_dictionaries(choice);
-                return Some(true);
-            }
-            let opens = choice == 0 || (choice >= settings::BOOKS && choice != settings::ASSISTANT);
-            let step = match key {
-                Key::Return | Key::KP_Enter if !opens => {
-                    self.close_layer();
-                    return Some(true);
-                }
-                Key::Left | Key::minus => -1,
-                Key::Right | Key::plus | Key::equal => 1,
-                Key::a => {
-                    self.close_layer();
-                    return Some(true);
-                }
-                _ => return self.sheet.key(key),
+            let Some(dictionary) = dictionary::ALL.get(choice).filter(|dictionary| key == Key::x && dictionary.is_here()) else {
+                return self.sheet.key(key);
             };
-            if choice == settings::ASSISTANT {
-                if let Err(e) = assistant::change(step) {
-                    self.say(&t!("I couldn't save it: {}", e));
-                }
-                self.show_settings(choice);
-                return Some(true);
+            // Without asking: enter brings it back.
+            if let Err(e) = dictionary.remove() {
+                self.say(&t!("I couldn't remove it: {}", e));
             }
-            if choice >= settings::BOOKS {
-                self.open_setting(choice);
-                return Some(true);
+            self.show_dictionaries(choice);
+            return Some(true);
+        }
+        if self.options.is_open() {
+            let row = self.options.chosen();
+            match key {
+                Key::Down => _ = self.options.step(1).inspect(|row| self.show_settings(*row)),
+                Key::Up => _ = self.options.step(-1).inspect(|row| self.show_settings(*row)),
+                Key::Tab => self.show_settings(self.options.next_group(1)),
+                Key::ISO_Left_Tab => self.show_settings(self.options.next_group(settings::GROUPS.len() - 1)),
+                Key::Left | Key::minus => self.nudge(row, -1),
+                Key::Right | Key::plus | Key::equal => self.nudge(row, 1),
+                Key::Return | Key::KP_Enter if row == 0 || settings::opens(row) => self.open_setting(row),
+                Key::a => self.close_layer(),
+                Key::q => return None,
+                _ => {}
             }
-            // The theme comes before the others.
-            match choice.checked_sub(1) {
-                Some(choice) => self.change_setting(choice, step),
-                None => self.change_theme(step),
-            }
-            self.show_settings(choice);
             return Some(true);
         }
         if self.highlights.is_open() {
@@ -1077,10 +1060,11 @@ impl App {
             self.themes.give_up();
             self.themes.widget.set_visible(false);
             return self.show_settings(0);
-        } else if self.sheet.is_open() && self.picking.get() {
-            return self.show_settings(settings::DICTIONARIES);
         } else if self.sheet.is_open() {
             self.sheet.widget.set_visible(false);
+            return self.show_settings(settings::DICTIONARIES);
+        } else if self.options.is_open() {
+            self.options.widget.set_visible(false);
         } else if self.poster.is_visible() {
             self.poster.set_visible(false);
             return self.time.show(self.period.get());
@@ -1096,61 +1080,39 @@ impl App {
         self.cover_up(false);
     }
 
-    fn show_settings(self: &Rc<Self>, selected: usize) {
-        self.picking.set(false);
-        // In a narrow window they stand together, for all of them to be in sight.
-        let space = if self.window.width() < 1000 { "" } else { " " };
-        let row = |(at, (name, options, chosen)): (usize, (&str, Vec<&str>, usize))| {
-            let options = options.iter().enumerate();
-            let options = options.map(|(i, option)| if i == chosen { format!("<b>[{option}]</b>") } else { format!("<a href='set {at} {i}'> {option} </a>") });
-            Row { text: format!("<b>{name:<14}</b>{}", options.collect::<Vec<_>>().join(space)), ..Row::default() }
-        };
-        // The space before the books makes up for the letters missing here.
-        let theme = Row {
-            text: format!("<b>{:<12}</b>", tr("Theme")),
-            art: Some(themes::small_shelf().upcast()),
-            detail: tr(theme::NAMES[theme::chosen()]).into(),
-            ..Row::default()
-        };
-        let plain = |name: &str, value: &str| Row { text: format!("<b>{name:<14}</b> {}", glib::markup_escape_text(value)), ..Row::default() };
+    fn show_settings(self: &Rc<Self>, row: usize) {
+        let mut lines = vec![Line { id: 0, name: tr("Theme"), control: Control::Themes }];
+        lines.extend((1..).zip(self.settings.get().choices()).map(|(id, (name, options, chosen))| {
+            let control = if [settings::SIZE_ROW, settings::LEADING_ROW].contains(&id) { Control::Steps(options, chosen) } else { Control::Options(options, chosen) };
+            Line { id, name, control }
+        }));
+        let mut opens = |id, name, now: String| lines.push(Line { id, name, control: Control::Opens(now) });
         let questions = state::load(&state::file()).unwrap_or_default().questions();
-        let (found, helper) = (assistant::found(), assistant::chosen());
         let here: Vec<_> = dictionary::ALL.iter().filter(|dictionary| dictionary.is_here()).map(|dictionary| settings::language_name(dictionary.code)).collect();
-        let mut others = vec![
-            plain(tr("Books folder"), &library::tilde(&library::folder())),
-            plain(tr("Notes folder"), &notes::folder().map_or_else(|| tr("not chosen yet").into(), |folder| library::tilde(&folder))),
-            plain(tr("Dictionaries"), &if here.is_empty() { tr("none yet").into() } else { here.join(" · ") }),
-            plain(tr("Questions"), &if questions.is_empty() { tr("none, one free field").into() } else { questions.join(" · ") }),
-            plain(tr("First steps"), tr("see them again")),
-        ];
-        match helper {
+        opens(settings::BOOKS, tr("Books folder"), library::tilde(&library::folder()));
+        opens(settings::NOTES, tr("Notes folder"), notes::folder().map_or_else(|| tr("not chosen yet").into(), |folder| library::tilde(&folder)));
+        opens(settings::DICTIONARIES, tr("Dictionaries"), if here.is_empty() { tr("none yet").into() } else { here.join(" · ") });
+        opens(settings::QUESTIONS, tr("Questions"), if questions.is_empty() { tr("none, one free field").into() } else { questions.join(" · ") });
+        opens(settings::WELCOME, tr("First steps"), tr("see them again").into());
+        match assistant::chosen() {
             Some(tool) => {
+                opens(settings::SET_UP, tr("Set up"), t!("with {}", assistant::TOOLS[tool].1));
+                let found = assistant::found();
                 let names = found.iter().map(|tool| assistant::TOOLS[*tool].1).collect();
-                others.push(row((settings::ASSISTANT, (tr("AI"), names, found.iter().position(|other| *other == tool).unwrap_or(0)))));
-                others.push(plain(tr("Set up"), &t!("with {}, which asks what you like and changes the settings", assistant::TOOLS[tool].1)));
+                let chosen = found.iter().position(|other| *other == tool).unwrap_or(0);
+                lines.push(Line { id: settings::ASSISTANT, name: tr("AI"), control: Control::Options(names, chosen) });
             }
-            None => others.push(plain(tr("AI"), tr("install Claude Code, Codex or OpenCode to use this"))),
+            None => opens(settings::ASSISTANT, tr("AI"), tr("install Claude Code, Codex or OpenCode to use this").into()),
         }
-        let rows = std::iter::once(theme).chain((1..).zip(self.settings.get().choices()).map(row)).chain(others).collect();
         self.cover_up(true);
-        // With a book open, its page is the sample.
-        self.sample.set_visible(self.reader.borrow().is_none() && self.window.height() >= 700);
-        let (font, size, width, leading) = self.settings.get().sample();
-        self.sample.set_draw(move |pen, room, height| {
-            let page = pen.layout(tr(SAMPLE_TEXT), size / pen.scale, false);
-            let mut description = page.font_description().unwrap_or_default();
-            description.set_family(font);
-            page.set_font_description(Some(&description));
-            // Pango multiplies the font's own line, and CSS the size of the letters.
-            page.set_line_spacing(leading * size / page.pixel_size().1.max(1) as f32);
-            let width = width.min(room);
-            page.set_width((width * gtk::pango::SCALE as f32) as i32);
-            page.set_wrap(gtk::pango::WrapMode::WordChar);
-            page.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            page.set_height(-((height / (size * leading)) as i32).max(1));
-            pen.put(&page, (room - width) / 2.0, 0.0, &pen.ink);
-        });
-        self.sheet.show(tr("Settings"), "", tr("↑ ↓ choose · ← → change · enter opens · esc closes"), rows, selected);
+        let facts = options::Facts {
+            settings: Some(self.settings.get()),
+            page: self.reader.borrow().as_ref().map(|reader| reader.page_text()),
+            books: self.entries.borrow().iter().filter(|entry| entry.error.is_none()).count(),
+            folder: library::tilde(&library::folder()),
+            questions,
+        };
+        self.options.show(lines, facts, row);
     }
 
     pub fn show_welcome(self: &Rc<Self>) {
@@ -1250,8 +1212,8 @@ impl App {
         if books && self.reader.borrow().is_none() {
             self.refresh();
         }
-        if self.sheet.is_open() && !self.picking.get() {
-            self.show_settings(self.sheet.selected().unwrap_or(0));
+        if self.options.is_open() && !self.sheet.is_open() {
+            self.show_settings(self.options.chosen());
         }
     }
 

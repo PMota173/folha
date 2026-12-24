@@ -283,6 +283,21 @@ pub fn draw_small(pen: &Pen, i: usize, open: bool, (x, y, width, height): (f32, 
     pen.frame(x, y, width, height, 1.0);
 }
 
+/// As many books as there are, or as fit, on a board.
+pub fn draw_books(pen: &Pen, x: f32, y: f32, room: f32, tall: f32, count: usize) {
+    let mut left = x + 6.0;
+    for i in 0..count {
+        let (wide, high) = (24.0 + (i * 7 % 19) as f32, tall * (0.72 + (i * 17 % 27) as f32 / 100.0));
+        if left + wide > x + room {
+            break;
+        }
+        COATS[i % COATS.len()].inspect(|coat| pen.pattern(*coat, left, y + tall - high, wide, high));
+        pen.frame(left, y + tall - high, wide, high, 2.0);
+        left += wide + 4.0;
+    }
+    pen.block(x, y + tall, room, 6.0);
+}
+
 /// Width and height of the open one.
 fn open_size(width: f32, height: f32) -> (f32, f32) {
     let wide = OPEN.min(width * if width < 700.0 { 0.66 } else { 0.56 });

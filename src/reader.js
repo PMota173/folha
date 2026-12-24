@@ -93,7 +93,7 @@
     const start = offsetOf(page);
     // Past the end on the last page, so that it holds even an empty chapter's only offset.
     const end = page + 1 < pages ? offsetOf(page + 1) : Number.MAX_SAFE_INTEGER;
-    send({ page, pages, offset, start, end, text: excerpt(start), fresh, amount: amount(start, end), left: left_from(start) });
+    send({ page, pages, offset, start, end, text: excerpt(start, 120), ahead: excerpt(start, 2500), fresh, amount: amount(start, end), left: left_from(start) });
     fresh = false;
     tell();
   }
@@ -144,14 +144,14 @@
 
   const tidy = (text) => text.replace(/[\s\uFFFC]+/g, " ");
 
-  function excerpt(from) {
+  function excerpt(from, limit) {
     let text = "";
     for (const unit of units()) {
       if (!unit.text || unit.start + unit.length <= from) continue;
       text += unit.node.data.slice(Math.max(0, from - unit.start));
-      if (tidy(text).length > 120) break;
+      if (tidy(text).length > limit) break;
     }
-    return tidy(text).trim().slice(0, 120);
+    return tidy(text).trim().slice(0, limit);
   }
 
   function rangeAt(from, length) {

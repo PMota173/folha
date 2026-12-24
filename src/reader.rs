@@ -27,6 +27,8 @@ struct Page {
     end: u64,
     percent: f64,
     text: String,
+    /// What there is to read from here on, for the sample in the settings.
+    ahead: String,
     status: String,
     /// Heading the page is under.
     section: String,
@@ -1022,6 +1024,7 @@ impl Reader {
                 end: number("end"),
                 percent: 0.0,
                 text: message["text"].as_str().unwrap_or_default().to_owned(),
+                ahead: message["ahead"].as_str().unwrap_or_default().to_owned(),
                 status: String::new(),
                 section: String::new(),
             };
@@ -1092,6 +1095,10 @@ impl Reader {
             reader.page.borrow_mut().section = title;
             reader.show_status();
         });
+    }
+
+    pub fn page_text(&self) -> String {
+        self.page.borrow().ahead.clone()
     }
 
     pub fn show_status(&self) {

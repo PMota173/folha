@@ -85,7 +85,7 @@ This installs folha under `~/.local`, for your user only, and adds it to the app
 
 Drag `.epub` files into the window, or put them in `~/Books`. Subfolders become sections in the library. You can choose another folder in the settings (<kbd>a</kbd>), and also the one for your Markdown notes.
 
-If you have Claude Code, Codex or OpenCode, the last row of the settings opens it in a terminal to set folha up with you. It uses `folha config`, which you can use too:
+If you have Claude Code, Codex or OpenCode, "Set up" in the settings opens it in a terminal to set folha up with you. It uses `folha config`, which you can use too:
 
 ```sh
 folha config              # lists the settings and their options
@@ -123,7 +123,7 @@ Every screen shows its keys at the bottom, and you can click them too. While rea
 | <kbd>z</kbd> | hide or show the footer |
 | <kbd>esc</kbd> | back home |
 
-If you are used to vim, set "Move with" to vim in the settings. Then <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> work as arrows, and the screens show them instead.
+If you are used to vim, turn on "Vim mode" in the settings. Then <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> work as arrows too, and the screens show them.
 
 With the mouse, click the margins to turn the page, a footnote number to open the note, or double-click a word to look it up.
 

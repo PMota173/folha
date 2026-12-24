@@ -13,7 +13,7 @@ use crate::{
     ruler::{self, Block},
     shelf::{BOARD, draw_board},
     theme,
-    themes::{COATS, draw_small, draw_spine, openness},
+    themes::{COATS, draw_books, draw_small, draw_spine, openness},
 };
 
 /// What only the app can do.
@@ -281,7 +281,7 @@ impl Welcome {
             KEYS => (tr("Try it here").into(), vec![tr("Each screen shows its keys at the bottom. You can click them too.").into()]),
             HELP => (tr("Want help setting it up?").into(), vec![
                 t!("{} is on your computer. It opens in the terminal, asks how you read and sets folha up with you.", self.helper.get().unwrap_or_default()),
-                tr("You can do this later, on the last line of the settings.").into(),
+                tr("You can do this later in the settings, under Help.").into(),
             ]),
             _ => ("folha".into(), vec![
                 tr("Your EPUB books on a shelf, with the look of an e-paper screen.").into(),
@@ -422,17 +422,7 @@ impl Welcome {
             }
             BOOKS => {
                 let tall = (height * 0.28).min(110.0);
-                let mut x = edge + 6.0;
-                for i in 0..self.books.borrow().0 {
-                    let (wide, high) = (24.0 + (i * 7 % 19) as f32, tall * (0.72 + (i * 17 % 27) as f32 / 100.0));
-                    if x + wide > edge + room {
-                        break;
-                    }
-                    COATS[i % COATS.len()].inspect(|coat| pen.pattern(*coat, x, y + tall - high, wide, high));
-                    pen.frame(x, y + tall - high, wide, high, 2.0);
-                    x += wide + 4.0;
-                }
-                pen.block(edge, y + tall, room, 6.0);
+                draw_books(pen, edge, y, room, tall, self.books.borrow().0);
                 y += tall + 22.0;
             }
             KEYS => {

@@ -14,6 +14,7 @@ mod library;
 mod log;
 mod markdown;
 mod notes;
+mod options;
 mod panel;
 mod pen;
 mod poster;

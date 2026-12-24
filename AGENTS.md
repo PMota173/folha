@@ -9,7 +9,7 @@ An EPUB reader in Rust, GTK 4 and WebKitGTK 6. The bar is the level of Omarchy's
 | Window, keys and switching screens | `app.rs`, `main.rs`, `window.css` |
 | Home and library | `welcome.rs` (the first opening), `home.rs`, `shelf.rs`, `card.rs`, `library.rs` |
 | Reading | `reader.rs` (GTK), `reader.js` (pages, selection, links), `page.css` (the text) |
-| Lists, searches and sheets | `panel.rs`, `quotes.rs`, `form.rs`, `confirm.rs` |
+| Lists, searches and sheets | `panel.rs`, `options.rs` (the settings), `quotes.rs`, `form.rs`, `confirm.rs` |
 | Reading time | `log.rs` (records), `stats.rs` (interprets), `time.rs`, `poster.rs`, `report.rs` |
 | Drawing | `pen.rs`, `dither.rs`, `ruler.rs`, `theme.rs` (colors), `themes.rs` (choosing them) |
 | Data | `epub.rs`, `state.rs`, `settings.rs`, `notes.rs` (Markdown notes) |
