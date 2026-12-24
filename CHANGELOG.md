@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
 - While you choose a passage with the keys, what you can do with it is in the bar below. The menu that covered the next lines now shows only for the mouse.
 - Security: a small book made to swell when it is read, or with a gigantic cover, could take all the memory and close folha every time it started. Now such a book shows as an error, and such a cover is left out. Only covers in PNG, JPEG, GIF or WebP are shown.
