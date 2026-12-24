@@ -4,8 +4,8 @@
 
 # folha
 
-**An e-ink style EPUB reader for Linux, with Vim-like keys.**<br>
-Everything is drawn in two colors, taken from your Omarchy theme or from one you choose.
+**A bookshelf for your Linux desktop.**<br>
+folha is an EPUB reader with the look of an e-ink screen and a key for everything.
 
 ![Rust](https://img.shields.io/badge/Rust-2024-222?logo=rust&logoColor=white)
 ![GTK](https://img.shields.io/badge/GTK-4.18+-222?logo=gtk&logoColor=white)
@@ -66,7 +66,7 @@ Press <kbd>v</kbd> to select a passage, then <kbd>enter</kbd> to highlight it or
 - Font, size, margin and line spacing settings
 - Chapter summaries, with your own questions if you want them
 - Web articles saved as EPUB
-- Offline English to Portuguese dictionary
+- Offline dictionaries from English to Portuguese, Spanish, French, German and Italian
 - [Explanations and translations](docs/claude.png) of a passage by Claude Code, Codex or OpenCode
 - Interface in English, Portuguese and Spanish
 
