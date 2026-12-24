@@ -4,8 +4,8 @@
 
 # folha
 
-**A quiet, keyboard-driven EPUB reader for Linux.**<br>
-One ink on one paper, in the colors of your [Omarchy](https://omarchy.org) theme.
+**An EPUB reader for Linux that you drive from the keyboard.**<br>
+It uses two colors, taken from your [Omarchy](https://omarchy.org) theme.
 
 ![Rust](https://img.shields.io/badge/Rust-2024-222?logo=rust&logoColor=white)
 ![GTK](https://img.shields.io/badge/GTK-4.18+-222?logo=gtk&logoColor=white)
@@ -17,15 +17,15 @@ One ink on one paper, in the colors of your [Omarchy](https://omarchy.org) theme
 
 </div>
 
-## Why
+## What it is
 
-Most readers are a library manager with a page inside. folha is a shelf and a book. It borrows the calm of e-ink firmware: two colors, dots instead of gray, and every action one key away.
+folha is inspired by the firmware people write for small e-ink readers, like CrossPoint and CrossInk. It uses only the two main colors of your theme, dotted patterns where other apps use gray, and a key for everything.
 
-Books on the shelf are as thick as they are long, and a ribbon hangs down to where you stopped. The bar under a book is the book itself, to scale, chapter by chapter.
+Your books stand on a shelf. The longer a book is, the thicker its spine, and a ribbon shows how far you have read. Press <kbd>enter</kbd> and you are back on the page where you stopped.
 
-## Follows your theme
+## Themes
 
-Switch your Omarchy theme and folha follows: the interface, the page, the covers, even the figures inside the books. Anywhere else, it uses the colors of Tokyo Night.
+folha reads the current Omarchy theme and changes along with it, including the covers and the pictures inside the books. Without Omarchy it uses the Tokyo Night colors.
 
 <img src="docs/themes.png" alt="The same shelf in six themes, dark and light">
 
@@ -35,54 +35,61 @@ Switch your Omarchy theme and folha follows: the interface, the page, the covers
 <tr>
 <td width="50%" valign="top">
 <img src="docs/reading.png" alt="A page of Walden with a highlighted passage">
-<h3>Just the page</h3>
-Choose the type, size, margins and line spacing with the page in sight. <kbd>z</kbd> hides everything but the text.
+<h3>Reading</h3>
+Pick the font, size, margins and line spacing while looking at the page. <kbd>z</kbd> hides the footer if you want only the text.
 </td>
 <td width="50%" valign="top">
 <img src="docs/contents.png" alt="A table of contents with one square per page">
-<h3>Contents you can measure</h3>
-One square per page, so you know what a chapter asks of you before you start it.
+<h3>Contents and progress</h3>
+See what you have read, what is left, and which chapters are long. Press <kbd>enter</kbd> to jump to one.
 </td>
 </tr>
 <tr>
 <td valign="top">
 <img src="docs/library.png" alt="The library with each book's length and progress">
-<h3>A library that filters as you type</h3>
-Folders become shelves. Each bar shows how long a book is and how far you are.
+<h3>Library</h3>
+Type to filter by title, author or folder. Each book shows its length and how far you got.
 </td>
 <td valign="top">
 <img src="docs/highlights.png" alt="Highlights with notes in the margin">
-<h3>Highlights with notes in the margin</h3>
-Every passage in full, placed where it lives in the book. Copy them as Markdown or send them to Obsidian.
+<h3>Highlights and notes</h3>
+All your highlights in one place, with your notes beside them. Copy them as Markdown or send them to Obsidian.
 </td>
 </tr>
 <tr>
 <td valign="top">
 <img src="docs/time.png" alt="A calendar of reading sessions by day and hour">
-<h3>Where the time went</h3>
-Each session at its day and hour, your pace, and how long is left in the chapter.
+<h3>Reading time</h3>
+When you read, for how long, how fast, and which books took the time. It also estimates how much is left in the chapter.
 </td>
 <td valign="top">
 <img src="docs/review.png" alt="A month of reading as a printed poster">
-<h3>Your month on a poster</h3>
-A month or a year of reading on one printed page, saved as a picture with <kbd>g</kbd>.
+<h3>Monthly and yearly review</h3>
+Your month or year of reading on one page. <kbd>g</kbd> saves it as an image.
 </td>
 </tr>
 <tr>
 <td valign="top">
 <img src="docs/figure.png" alt="A pen drawing in Jane Eyre, drawn in the theme's ink">
-<h3>Figures in ink</h3>
-Drawings take the theme's ink instead of a white box on a dark page. One setting brings the original colors back.
+<h3>Pictures</h3>
+Diagrams and drawings are redrawn in the theme colors, so a dark page has no white boxes. You can switch back to the original colors in the settings.
 </td>
 <td valign="top">
 <img src="docs/claude.png" alt="An explanation of a passage below the page">
-<h3>Ask about a passage</h3>
-Pick a passage and have Claude explain it, translate it or show it in code, without leaving the page. Optional.
+<h3>Claude</h3>
+Select a passage and ask Claude to explain it, translate it or write a code example. This one is optional.
 </td>
 </tr>
 </table>
 
-**And also:** footnotes that open below the page, two pages side by side in a wide window, web articles saved as books, an offline English–Portuguese dictionary, summaries in your own words at the end of a chapter, and an interface in English, Portuguese and Spanish.
+Other things it does:
+
+- Opens footnotes below the page, so you don't lose your place
+- Shows two pages side by side in a wide window
+- Saves web articles as books
+- Looks words up in an offline English to Portuguese dictionary
+- Asks for a short summary when you finish a chapter, which you can skip
+- Speaks English, Portuguese and Spanish
 
 ## Install
 
@@ -95,12 +102,12 @@ cd folha
 ./install.sh
 ```
 
-It installs for your user only, under `~/.local`, and shows up in the app launcher.
+This installs folha under `~/.local`, for your user only, and adds it to the app launcher.
 
-Put your `.epub` files in `~/Books`, open **folha** and press <kbd>enter</kbd>. Each subfolder becomes a shelf.
+Put your `.epub` files in `~/Books` and open folha. Subfolders become sections in the library.
 
 <details>
-<summary>Optional extras</summary>
+<summary>Optional dependencies</summary>
 
 | For | You need |
 | --- | --- |
@@ -112,13 +119,13 @@ Put your `.epub` files in `~/Books`, open **folha** and press <kbd>enter</kbd>. 
 
 ## Keys
 
-<kbd>?</kbd> while reading shows them all. These are enough to start:
+Press <kbd>?</kbd> while reading to see all of them. The main ones:
 
 | Key | What it does |
 | --- | --- |
 | <kbd>j</kbd> <kbd>k</kbd> | next and previous page |
 | <kbd>J</kbd> <kbd>K</kbd> | next and previous chapter |
-| <kbd>0</kbd> – <kbd>9</kbd> | jump to a tenth of the book; <kbd>backspace</kbd> goes back |
+| <kbd>0</kbd> to <kbd>9</kbd> | jump to a tenth of the book; <kbd>backspace</kbd> goes back |
 | <kbd>t</kbd> | contents |
 | <kbd>/</kbd> | search: the library at home, the book while reading |
 | <kbd>v</kbd> then <kbd>enter</kbd> | pick a passage and highlight it; <kbd>n</kbd> adds a note |
@@ -130,27 +137,27 @@ Put your `.epub` files in `~/Books`, open **folha** and press <kbd>enter</kbd>. 
 | <kbd>z</kbd> | hide or show the footer |
 | <kbd>esc</kbd> | back home |
 
-The mouse works too: click the margins to turn the page and a note's number to open it.
+You can also use the mouse: click the margins to turn the page, or a footnote number to open the note.
 
 ## Your data
 
-Everything stays in `~/.local/state/folha`:
+folha keeps its files in `~/.local/state/folha`:
 
-- `state.json` has your positions, bookmarks, highlights and settings. This is the file to back up.
+- `state.json` has your positions, bookmarks, highlights and settings. Back this one up.
 - `reading.jsonl` has the time spent on each page, one line per visit.
 
-There is no account and no telemetry. folha only goes online when you ask: to save an article, or to send Claude a passage, which goes with some of the text around it and the book's title. The books themselves can't run scripts or reach the network.
+There is no account and no telemetry. folha goes online only when you save an article or ask Claude about a passage. In that case Claude gets the passage, some of the text around it and the book's title. Books can't run scripts or load anything from the network.
 
 ## Contributing
 
-Rust and GTK for the app, a little JavaScript inside the page. [`AGENTS.md`](AGENTS.md) has the map of the code, the design rules and how to check a change, for people and for coding agents.
+The app is Rust and GTK, with some JavaScript for the pages. Read [`AGENTS.md`](AGENTS.md) first: it explains where things are, the design rules and how to test a change. It works for people and for coding agents.
 
 ```sh
 cargo run --release
 cargo test
 ```
 
-To see a change without touching your own library, make up a reader and photograph the app on an invisible screen. Every picture above was made this way:
+You can take screenshots without touching your own library. This downloads a few public-domain books, invents some reading history and runs the app on a hidden screen (it needs `sway`, `grim` and `wtype`):
 
 ```sh
 tools/sample_reader.py
@@ -163,4 +170,4 @@ FOLHA_PROFILE=target/reader tools/shots.sh home 1280x800 retro-82 p:1
 - Articles are extracted with Mozilla's [Readability](https://github.com/mozilla/readability) (Apache 2.0).
 - The dictionary joins [FreeDict](https://freedict.org) and [Wiktionary](https://www.wiktionary.org); see [its licenses](data/dictionary/README.md).
 - [Courier Prime](https://quoteunquoteapps.com/courierprime/) is by Alan Dague-Greene (OFL).
-- The books in the pictures are in the public domain, from [Project Gutenberg](https://www.gutenberg.org). The reader is made up.
+- The books in the pictures are in the public domain, from [Project Gutenberg](https://www.gutenberg.org). The reading history in them is invented.
