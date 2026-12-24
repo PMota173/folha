@@ -164,7 +164,9 @@ impl Theme {
     }
 
     pub fn window_css(&self) -> String {
-        self.variables() + &scoped(include_str!("window.css"))
+        // Out of the file: `scoped` only knows plain rules.
+        const FALL: &str = "@keyframes fall { from { transform: translateY(-560px); animation-timing-function: ease-in; } 72% { transform: none; } 86% { transform: translateY(-7px); } }\n";
+        self.variables() + FALL + &scoped(include_str!("window.css"))
     }
 
     pub fn page_css(&self) -> String {

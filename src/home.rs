@@ -286,6 +286,10 @@ impl Home {
         }
     }
 
+    pub fn arrive(&self) {
+        self.shelf.arrive();
+    }
+
     /// Back to the books, on the last one read.
     pub fn reset(&self) {
         self.in_drawers.set(false);

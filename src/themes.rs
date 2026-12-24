@@ -24,7 +24,7 @@ const EDGE: f32 = 28.0;
 const UNDER: f32 = BOARD as f32 + 70.0;
 /// Time the way to the next one falls to a third in, in microseconds.
 const PACE: f32 = 65_000.0;
-const COATS: [Option<Pattern>; 5] = [Some(Pattern::Hatch), Some(Pattern::Dots), Some(Pattern::Columns), None, Some(Pattern::Lines)];
+pub const COATS: [Option<Pattern>; 5] = [Some(Pattern::Hatch), Some(Pattern::Dots), Some(Pattern::Columns), None, Some(Pattern::Lines)];
 
 pub struct Picker {
     pub widget: gtk::Box,
@@ -251,21 +251,10 @@ pub fn small_shelf() -> Canvas {
     let shelf = Canvas::new((place(theme::NAMES.len()) - gap) as i32, 32);
     shelf.set_valign(gtk::Align::Center);
     shelf.set_draw(move |pen, _, height| {
-        for (i, name) in theme::NAMES.iter().enumerate() {
-            let pen = pen.wearing(&Theme::named(name));
-            let (x, open) = (place(i), i == chosen);
+        for i in 0..theme::NAMES.len() {
+            let open = i == chosen;
             let top = if open { 0.0 } else { 5.0 + [0.0, 3.0, 1.0, 5.0, 2.0][i % 5] };
-            let (width, tall) = (if open { SMALL_OPEN } else { wide }, height - top);
-            pen.fill(x, top, width, tall, &pen.paper);
-            if open {
-                // A page with a few lines.
-                for line in 0..4 {
-                    pen.block(x + 6.0, 8.0 + line as f32 * 5.0, if line == 3 { 10.0 } else { SMALL_OPEN - 12.0 }, 2.0);
-                }
-            } else {
-                COATS[i % COATS.len()].inspect(|coat| pen.pattern(*coat, x, top + 6.0, width, tall - 6.0));
-            }
-            pen.frame(x, top, width, tall, 1.0);
+            draw_small(pen, i, open, (place(i), top, if open { SMALL_OPEN } else { wide }, height - top));
         }
     });
     let click = gtk::GestureClick::new();
@@ -280,6 +269,20 @@ pub fn small_shelf() -> Canvas {
     shelf
 }
 
+/// A theme as a small book in its own colors, showing a page with a few lines if open. The place is x, y, width and height.
+pub fn draw_small(pen: &Pen, i: usize, open: bool, (x, y, width, height): (f32, f32, f32, f32)) {
+    let pen = pen.wearing(&Theme::named(theme::NAMES[i]));
+    pen.fill(x, y, width, height, &pen.paper);
+    if open {
+        for line in 0..4 {
+            pen.block(x + 6.0, y + 8.0 + line as f32 * 5.0, if line == 3 { (width - 12.0) / 2.0 } else { width - 12.0 }, 2.0);
+        }
+    } else {
+        COATS[i % COATS.len()].inspect(|coat| pen.pattern(*coat, x, y + 6.0, width, height - 6.0));
+    }
+    pen.frame(x, y, width, height, 1.0);
+}
+
 /// Width and height of the open one.
 fn open_size(width: f32, height: f32) -> (f32, f32) {
     let wide = OPEN.min(width * if width < 700.0 { 0.66 } else { 0.56 });
@@ -288,7 +291,7 @@ fn open_size(width: f32, height: f32) -> (f32, f32) {
 }
 
 /// From a spine, 0, to open, 1.
-fn openness(at: f32, i: usize) -> f32 {
+pub fn openness(at: f32, i: usize) -> f32 {
     (1.0 - (i as f32 - at).abs()).max(0.0)
 }
 
@@ -309,9 +312,12 @@ fn places(at: f32, count: usize, width: f32, wide: f32) -> Vec<(f32, f32)> {
     places
 }
 
-fn draw_spine(pen: &Pen, name: &str, coat: Option<Pattern>, width: f32, height: f32) {
+pub fn draw_spine(pen: &Pen, name: &str, coat: Option<Pattern>, width: f32, height: f32) {
     pen.fill(0.0, 0.0, width, height, &pen.paper);
     coat.inspect(|coat| pen.pattern(*coat, 0.0, 0.0, width, height));
+    if name.is_empty() {
+        return;
+    }
     let name = pen.layout(name, 16.0, true);
     let (long, across) = (name.pixel_size().0 as f32, name.pixel_size().1 as f32);
     let x = (width - across) / 2.0;

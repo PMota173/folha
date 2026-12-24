@@ -97,7 +97,7 @@ folha config theme Nord   # the open window changes at once
 
 | For | You need |
 | --- | --- |
-| Saving web articles (<kbd>n</kbd>) and downloading dictionaries | `curl` |
+| Saving web articles (<kbd>n</kbd>), downloading dictionaries and the free classic | `curl` |
 | Explaining and translating passages | [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [OpenCode](https://opencode.ai), signed in |
 
 </details>
@@ -134,7 +134,7 @@ folha keeps its files in `~/.local/state/folha`:
 - `state.json` has your positions, bookmarks, highlights and settings. Back this one up.
 - `reading.jsonl` has the time spent on each page, one line per visit.
 
-There is no account and no telemetry. folha goes online only when you save an article, download a dictionary or ask an AI about a passage. The AI you chose gets the passage, some of the text around it and the book's title. Books can't run scripts or load anything from the network.
+There is no account and no telemetry. folha goes online only when you save an article, download a dictionary, ask an AI about a passage or, the first time you open it, ask for a free classic from Project Gutenberg. The AI you chose gets the passage, some of the text around it and the book's title. Books can't run scripts or load anything from the network.
 
 ## Contributing
 

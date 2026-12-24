@@ -28,6 +28,7 @@ use crate::{
     theme::{self, Theme},
     themes::{self, Picker},
     time::Time,
+    welcome::{self, Welcome},
 };
 
 /// The one window: home, library and reader take turns in it.
@@ -52,6 +53,7 @@ pub struct App {
     settings: Cell<Settings>,
     sheet: Panel,
     themes: Rc<Picker>,
+    welcome: Rc<Welcome>,
     /// A word about what just happened, on any screen.
     notice: gtk::Label,
     /// The settings as last seen in the file, which `folha config` changes too.
@@ -249,13 +251,17 @@ impl App {
         let themes = Picker::new(move || {
             app_of.borrow().upgrade().inspect(|app| app.keep_theme());
         });
+        let app_of = slot.clone();
+        let welcome = Welcome::new(move |act| {
+            app_of.borrow().upgrade().inspect(|app| app.welcomed(act));
+        });
         let poster = vertical("panel");
         poster.set_visible(false);
         let picture = gtk::Picture::builder().vexpand(true).css_classes(["poster"]).build();
         let poster_hint = foot("status");
         poster.append(&picture);
         poster.append(&poster_hint);
-        for layer in [&highlights.widget, &time.widget, &poster, &form.widget, &sheet.widget, &themes.widget, &prompt] {
+        for layer in [&highlights.widget, &time.widget, &poster, &form.widget, &sheet.widget, &themes.widget, &welcome.widget, &prompt] {
             layers.add_overlay(layer);
         }
         let confirm = Confirm::new();
@@ -266,7 +272,7 @@ impl App {
         window.set_child(Some(&layers));
 
         let this = Rc::new(App {
-            window, stack, home, time, list, card, nothing, search, problem, sheet, themes, notice, sample, highlights, quotes, prompt, note,
+            window, stack, home, time, list, card, nothing, search, problem, sheet, themes, welcome, notice, sample, highlights, quotes, prompt, note,
             form, poster, picture, poster_hint,
             period: Cell::new(Period::this_month()),
             settings: Cell::new(settings),
@@ -634,6 +640,10 @@ impl App {
                 self.choose_folder(tr("Notes folder"), "notes", start, |app| app.show_settings(settings::NOTES));
             }
             settings::DICTIONARIES => self.show_dictionaries(0),
+            settings::WELCOME => {
+                self.sheet.widget.set_visible(false);
+                self.show_welcome();
+            }
             settings::SET_UP => {
                 if let Err(e) = assistant::set_up() {
                     self.say(&e);
@@ -743,6 +753,7 @@ impl App {
     fn redraw(self: &Rc<Self>, again: bool) {
         let state = state::load(&state::file()).unwrap_or_default();
         let entries = library::scan(&library::folder(), &state);
+        self.welcome.set_books(entries.iter().filter(|entry| entry.error.is_none()).count(), library::tilde(&library::folder()));
         let same = !again && *self.entries.borrow() == entries;
         let quote = quote_of_the_day(&entries, &state);
         let theme = [(tr("Theme"), tr(theme::NAMES[theme::chosen()]))];
@@ -875,6 +886,9 @@ impl App {
         if self.confirm.is_open() {
             self.confirm.key(key);
             return Some(true);
+        }
+        if self.welcome.is_open() {
+            return self.welcome.key(key).then_some(true);
         }
         let open = self.prompt.is_visible() || self.form.is_open() || self.themes.is_open() || self.sheet.is_open() || self.poster.is_visible()
             || self.time.is_open() || self.highlights.is_open();
@@ -1107,6 +1121,7 @@ impl App {
             plain(tr("Notes folder"), &notes::folder().map_or_else(|| tr("not chosen yet").into(), |folder| library::tilde(&folder))),
             plain(tr("Dictionaries"), &if here.is_empty() { tr("none yet").into() } else { here.join(" · ") }),
             plain(tr("Questions"), &if questions.is_empty() { tr("none, one free field").into() } else { questions.join(" · ") }),
+            plain(tr("First steps"), tr("see them again")),
         ];
         match helper {
             Some(tool) => {
@@ -1136,6 +1151,46 @@ impl App {
             pen.put(&page, (room - width) / 2.0, 0.0, &pen.ink);
         });
         self.sheet.show(tr("Settings"), "", tr("↑ ↓ choose · ← → change · enter opens · esc closes"), rows, selected);
+    }
+
+    pub fn show_welcome(self: &Rc<Self>) {
+        self.cover_up(true);
+        self.welcome.show(assistant::chosen().map(|tool| assistant::TOOLS[tool].1));
+    }
+
+    fn welcomed(self: &Rc<Self>, act: welcome::Act) {
+        use welcome::Act;
+        match act {
+            Act::Theme(i) => self.change_theme(i as isize - theme::chosen() as isize),
+            Act::Folder => self.choose_folder(tr("Books folder"), "books", library::folder(), |app| app.redraw(true)),
+            Act::Assistant => {
+                if let Err(e) = assistant::set_up() {
+                    self.say(&e);
+                }
+            }
+            Act::Classic => {
+                self.welcome.set_loading(true);
+                let app = self.clone();
+                glib::spawn_future_local(async move {
+                    let done = library::download_free_book().await;
+                    app.welcome.set_loading(false);
+                    match done {
+                        Ok((title, _)) => app.say(&t!("{} is on the shelf", title)),
+                        Err(e) => app.say(&e),
+                    }
+                    app.refresh();
+                });
+            }
+            Act::Done => {
+                // Any setting will do: with the file there, the next time isn't the first.
+                if let Err(e) = state::save_setting(&state::file(), "welcomed", true) {
+                    self.say(&t!("I couldn't save it: {}", e));
+                }
+                self.welcome.widget.set_visible(false);
+                self.cover_up(false);
+                self.home.arrive();
+            }
+        }
     }
 
     fn change_theme(self: &Rc<Self>, step: isize) {

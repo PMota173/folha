@@ -399,6 +399,13 @@ impl Shelf {
         self.resized.replace(Some(Box::new(resized)));
     }
 
+    /// The books fall on the board, one after the other.
+    pub fn arrive(&self) {
+        self.row.add_css_class("arriving");
+        let row = self.row.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || row.remove_css_class("arriving"));
+    }
+
     fn fit(&self) {
         let height = (self.size.get().1 - BOARD) as f32 - ABOVE - 6.0;
         // Covers wider than this would leave no shelf to see.

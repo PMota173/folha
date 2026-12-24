@@ -90,6 +90,8 @@ textview:focus-within { border-color: var(--fg); }
 .themes > .header { padding: 4px 44px 14px; }
 .themes > .status { padding: 12px 44px 16px; }
 
+.welcome > .status { padding: 12px 44px 16px; }
+
 .poster { padding: 20px; }
 .poster + .status { padding: 8px 44px 16px; }
 
@@ -97,6 +99,18 @@ textview:focus-within { border-color: var(--fg); }
 .home .top .name { font-weight: bold; font-size: 1.35em; }
 .volumes { padding: 0 44px; }
 .volume { margin-right: 4px; }
+/* `fall` is in theme.rs. */
+.arriving .volume { animation: fall 420ms backwards; }
+.arriving .volume:nth-child(n+10) { animation-delay: 700ms; }
+.arriving .volume:nth-child(2) { animation-delay: 70ms; }
+.arriving .volume:nth-child(3) { animation-delay: 140ms; }
+.arriving .volume:nth-child(4) { animation-delay: 210ms; }
+.arriving .volume:nth-child(5) { animation-delay: 280ms; }
+.arriving .volume:nth-child(6) { animation-delay: 350ms; }
+.arriving .volume:nth-child(7) { animation-delay: 420ms; }
+.arriving .volume:nth-child(8) { animation-delay: 490ms; }
+.arriving .volume:nth-child(9) { animation-delay: 560ms; }
+.arriving .volume:nth-child(10) { animation-delay: 630ms; }
 .articles { padding: 0 14px 0 16px; }
 .articles .volume { margin-right: 3px; }
 .holder { margin-left: 36px; }

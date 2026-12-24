@@ -94,7 +94,7 @@ mod tests {
         include_str!("app.rs"), include_str!("card.rs"), include_str!("confirm.rs"), include_str!("article.rs"), include_str!("assistant.rs"), include_str!("epub.rs"),
         include_str!("form.rs"), include_str!("home.rs"), include_str!("library.rs"), include_str!("panel.rs"),
         include_str!("poster.rs"), include_str!("quotes.rs"), include_str!("reader.rs"), include_str!("report.rs"), include_str!("settings.rs"),
-        include_str!("shelf.rs"), concat!(include_str!("theme.rs"), include_str!("themes.rs")), concat!(include_str!("time.rs"), include_str!("notes.rs"), include_str!("dictionary.rs")),
+        include_str!("shelf.rs"), concat!(include_str!("theme.rs"), include_str!("themes.rs"), include_str!("welcome.rs")), concat!(include_str!("time.rs"), include_str!("notes.rs"), include_str!("dictionary.rs")),
     ];
 
     #[test]

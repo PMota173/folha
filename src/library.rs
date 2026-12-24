@@ -1,8 +1,8 @@
 use std::{fs, path::{Path, PathBuf}};
 
-use gtk4::glib;
+use gtk4::{gio, glib};
 
-use crate::{article, lang::tr, epub::Epub, state::{self, State}};
+use crate::{article, lang::{self, tr}, epub::Epub, state::{self, State}};
 
 /// Deep enough for any shelf, and it stops links that point back up.
 const MAX_DEPTH: usize = 6;
@@ -38,6 +38,34 @@ pub fn tilde(path: &Path) -> String {
         Ok(rest) => format!("~/{}", rest.display()),
         Err(_) => path.display().to_string(),
     }
+}
+
+/// A classic in the public domain for who has no books, in the app's language: its number in Project Gutenberg and its title.
+pub fn free_book() -> (u32, &'static str) {
+    lang::pick([(205, "Walden"), (55752, "Dom Casmurro"), (2000, "Don Quijote")])
+}
+
+/// Downloads that book into the folder. Says its title and where it is.
+pub async fn download_free_book() -> Result<(String, PathBuf), String> {
+    let root = folder();
+    let half = root.join(format!(".folha-{}.tmp", std::process::id()));
+    fs::create_dir_all(&root).map_err(|e| t!("I couldn't save it: {}", e))?;
+    let address = format!("https://www.gutenberg.org/ebooks/{}.epub3.images", free_book().0);
+    let curl = ["curl", "-q", "--silent", "--fail", "--location", "--proto", "=https", "--connect-timeout", "15", "--speed-limit", "1",
+        "--speed-time", "30", "--max-filesize", "20000000", "--url", &address, "--output"].map(AsRef::as_ref);
+    let command: Vec<_> = curl.into_iter().chain([half.as_os_str()]).collect();
+    let ran = async { gio::Subprocess::newv(&command, gio::SubprocessFlags::NONE)?.wait_check_future().await }.await;
+    let place = || {
+        ran.ok()?;
+        let book = Epub::open(&half).ok()?;
+        let path = article::place(&root, &book.title, &book.key);
+        fs::rename(&half, &path).ok()?;
+        Some((book.title, path))
+    };
+    place().ok_or_else(|| {
+        fs::remove_file(&half).ok();
+        tr("I couldn't download it").into()
+    })
 }
 
 /// Copies a book into the folder, unless it is there already. Says its title and whether it is new.

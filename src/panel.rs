@@ -97,7 +97,7 @@ pub fn arrow(key: gdk::Key) -> Option<(gdk::Key, bool)> {
 }
 
 /// The arrows of a hint as the letters that stand for them, if the reader wants those.
-fn in_vim(text: &str) -> String {
+pub fn in_vim(text: &str) -> String {
     if !VIM.get() {
         return text.into();
     }

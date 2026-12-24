@@ -80,7 +80,9 @@ pub const BOOKS: usize = CHOICES.len() + 1;
 pub const NOTES: usize = BOOKS + 1;
 pub const DICTIONARIES: usize = NOTES + 1;
 pub const QUESTIONS: usize = DICTIONARIES + 1;
-pub const ASSISTANT: usize = QUESTIONS + 1;
+/// The first steps again.
+pub const WELCOME: usize = QUESTIONS + 1;
+pub const ASSISTANT: usize = WELCOME + 1;
 pub const SET_UP: usize = ASSISTANT + 1;
 
 /// When the reading bar is in sight.

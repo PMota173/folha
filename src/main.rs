@@ -28,6 +28,7 @@ mod stats;
 mod theme;
 mod themes;
 mod time;
+mod welcome;
 
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
@@ -139,7 +140,12 @@ fn main() -> glib::ExitCode {
     gtk_app.connect_activate(move |gtk_app| {
         let (app, fresh) = activate(gtk_app);
         if fresh {
+            // Before anything is saved: this is someone's first time.
+            let first = !state::file().exists();
             app.show_home();
+            if first {
+                app.show_welcome();
+            }
         }
     });
     gtk_app.connect_open(move |gtk_app, files, _| {
