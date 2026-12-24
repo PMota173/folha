@@ -29,7 +29,7 @@ Várias pessoas ou agentes podem trabalhar juntos: cada um na própria worktree,
 ## Regras do desenho
 
 - Uma tinta sobre um papel, as duas cores do tema. No lugar de cinza, pontilhado (`Pen`) ou opacidade no texto secundário.
-- Courier Prime na interface; no livro, a fonte escolhida.
+- Na interface, `"Courier Prime", monospace`. No computador do Pedro o fontconfig troca isso pela JetBrains Mono, e ele escolheu assim: não tire o `monospace`. No livro, a fonte escolhida.
 - O foco é um bloco invertido. A opção escolhida aparece `[assim]`.
 - O que não tem volta pergunta antes, com `confirm.rs`: mostra o que se perde, o botão diz a ação e o foco começa no seguro. O que a mesma tecla desfaz, como o marcador, não pergunta.
 - Os rodapés mostram só teclas que funcionam ali (`hint` põe a tecla em negrito). Toda tecla de leitura aparece em `?`.
