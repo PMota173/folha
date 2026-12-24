@@ -174,7 +174,7 @@ impl Options {
         let mut strip = vec![];
         for (i, (name, _)) in GROUPS.iter().enumerate() {
             let name = tr(name);
-            strip.push(if i == group { format!("<b>[{name}]</b>") } else { format!("<a href='group {i}'>{name}</a>") });
+            strip.push(if i == group { format!("<b>[{}]</b>", solid(name)) } else { format!("<a href='group {i}'>{}</a>", solid(name)) });
             let line = label(&if i == group { format!("[{name}]") } else { format!(" {name} ") }, if i == group { "title" } else { "press" });
             line.set_halign(gtk::Align::Start);
             if i != group {
@@ -318,10 +318,10 @@ fn group_of(id: usize) -> usize {
 /// What there is to choose, that can also be clicked.
 fn control(id: usize, control: Control) -> gtk::Widget {
     // A name stays in one line.
-    let solid = |text: &str| glib::markup_escape_text(&text.replace(' ', "\u{a0}")).to_string();
     match control {
         Control::Themes => {
-            let line = gtk::Box::builder().spacing(16).build();
+            // The name goes under them: beside, a narrow window would cut it.
+            let line = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
             line.append(&themes::small_shelf());
             line.append(&label(tr(crate::theme::NAMES[crate::theme::chosen()]), "text"));
             line.upcast()
@@ -438,7 +438,7 @@ fn draw_page(pen: &Pen, settings: &Settings, page: Option<&str>, figure: bool, w
     let sample = page.filter(|page| page.len() > 600).map_or_else(|| [tr(SAMPLE_TEXT); 12].join(" "), Into::into);
     let text = pen.layout(&sample, size / pen.scale, false);
     let mut description = text.font_description().unwrap_or_default();
-    description.set_family(font);
+    description.set_family(&font);
     text.set_font_description(Some(&description));
     text.set_width((column.max(1.0) * pango::SCALE as f32) as i32);
     text.set_wrap(pango::WrapMode::WordChar);
@@ -465,4 +465,9 @@ fn draw_page(pen: &Pen, settings: &Settings, page: Option<&str>, figure: bool, w
         pen.put(&text, x, 24.0 - from, &pen.ink);
         pen.snapshot.pop();
     }
+}
+
+/// A name for markup, that stays on one line.
+fn solid(name: &str) -> String {
+    glib::markup_escape_text(&name.replace(' ', "\u{a0}")).into()
 }

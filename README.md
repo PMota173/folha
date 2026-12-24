@@ -72,16 +72,30 @@ Drag over a passage, or press <kbd>v</kbd> to select a sentence. A small menu op
 
 ## Install
 
-You need [Rust](https://rustup.rs), GTK 4.18+ and WebKitGTK 6. On Arch and Omarchy:
+You need GTK 4.18 or newer, WebKitGTK 6 and Rust 1.92 or newer. First, the packages of your system:
 
 ```sh
-sudo pacman -S --needed rust gtk4 webkitgtk-6.0
+# Arch, Omarchy, Manjaro
+sudo pacman -S --needed git pkgconf rust gtk4 webkitgtk-6.0
+
+# Fedora 43 or newer
+sudo dnf install git cargo gtk4-devel webkitgtk6.0-devel
+
+# Debian 13, Ubuntu 25.10 or newer. Their Rust may be too old: get it from https://rustup.rs
+sudo apt install git curl build-essential libgtk-4-dev libwebkitgtk-6.0-dev
+```
+
+Ubuntu 24.04, Linux Mint 22 and Debian 12 have an older GTK, so folha doesn't build there.
+
+Then build and install folha:
+
+```sh
 git clone https://github.com/PMota173/folha.git
 cd folha
 ./install.sh
 ```
 
-This installs folha under `~/.local`, for your user only, and adds it to the app launcher.
+This installs folha under `~/.local`, for your user only, and adds it to the app launcher. If the terminal doesn't find the `folha` command, add `~/.local/bin` to your `PATH`.
 
 Drag `.epub` files into the window, or put them in `~/Books`. Subfolders become sections in the library. You can choose another folder in the settings (<kbd>a</kbd>), and also the one for your Markdown notes.
 
