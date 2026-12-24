@@ -5,7 +5,7 @@
 # folha
 
 **A bookshelf for your Linux desktop.**<br>
-folha is an EPUB reader with the look of an e-ink screen and a key for everything.
+folha is an EPUB reader with the look of an e-ink screen. Use it with the keyboard or the mouse.
 
 ![Rust](https://img.shields.io/badge/Rust-2024-222?logo=rust&logoColor=white)
 ![GTK](https://img.shields.io/badge/GTK-4.18+-222?logo=gtk&logoColor=white)
@@ -13,7 +13,7 @@ folha is an EPUB reader with the look of an e-ink screen and a key for everythin
 
 [Features](#features) · [Install](#install) · [Keys](#keys) · [Your data](#your-data) · [Contributing](#contributing)
 
-<img src="docs/demo.gif" alt="Turning a book on the shelf, reading it, and going through its contents, highlights and keys">
+<img src="docs/demo.gif" alt="Opening a book from the shelf, highlighting a sentence with the mouse, looking at the contents and changing the theme">
 
 </div>
 
@@ -54,7 +54,7 @@ From there, <kbd>r</kbd> opens a review of the month or year, and <kbd>g</kbd> s
 
 ### Highlights and notes
 
-Press <kbd>v</kbd> to select a passage, then <kbd>enter</kbd> to highlight it or <kbd>n</kbd> to write a note. On the home screen, <kbd>d</kbd> lists the highlights from all your books. There, <kbd>y</kbd> copies them as Markdown and <kbd>o</kbd> adds them to the book's note in your Obsidian vault, or in any other folder of Markdown files.
+Drag over a passage, or press <kbd>v</kbd> to select a sentence. A small menu opens beside it: <kbd>enter</kbd> highlights, <kbd>n</kbd> writes a note and <kbd>y</kbd> copies. On the home screen, <kbd>d</kbd> lists the highlights from all your books. There, <kbd>y</kbd> copies them as Markdown and <kbd>o</kbd> adds them to the book's note in your Obsidian vault, or in any other folder of Markdown files.
 
 <img src="docs/highlights.png" alt="Highlights from several books, one with a note in the margin">
 
@@ -97,14 +97,14 @@ folha config theme Nord   # the open window changes at once
 
 | For | You need |
 | --- | --- |
-| Saving web articles (<kbd>n</kbd>) | `curl` |
+| Saving web articles (<kbd>n</kbd>) and downloading dictionaries | `curl` |
 | Explaining and translating passages | [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [OpenCode](https://opencode.ai), signed in |
 
 </details>
 
 ## Keys
 
-Press <kbd>?</kbd> while reading to see all of them. The main ones:
+Every screen shows its keys at the bottom, and you can click them too. While reading, <kbd>?</kbd> lists all of them. The main ones:
 
 | Key | What it does |
 | --- | --- |
@@ -119,10 +119,11 @@ Press <kbd>?</kbd> while reading to see all of them. The main ones:
 | <kbd>r</kbd> | summary of the chapter |
 | <kbd>s</kbd> | reading time |
 | <kbd>a</kbd> | settings |
+| <kbd>tab</kbd> | show the bar of keys, if you hid it in the settings |
 | <kbd>z</kbd> | hide or show the footer |
 | <kbd>esc</kbd> | back home |
 
-You can also use the mouse: click the margins to turn the page, or a footnote number to open the note.
+With the mouse, click the margins to turn the page, the ruler at the bottom to jump through the book, a footnote number to open the note, or double-click a word to look it up.
 
 ## Your data
 
