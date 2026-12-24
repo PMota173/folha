@@ -5,7 +5,7 @@ use std::{ffi::{OsStr, OsString}, fs, io, path::{Path, PathBuf}, time::Duration}
 use gtk4::{gio, glib, prelude::*};
 use serde_json::{Value, json};
 
-use crate::{lang::{self, tr}, state};
+use crate::{lang::{self, tr}, settings, state};
 
 /// The command, which is also what is saved, and its name.
 pub const TOOLS: [(&str, &str); 3] = [("claude", "Claude"), ("codex", "Codex"), ("opencode", "OpenCode")];
@@ -35,8 +35,14 @@ impl Question {
         match self {
             Question::Explain => "Explain the passage in up to 5 sentences: what it means and why it matters.".into(),
             Question::Translate => {
-                // Books are mostly in English, so with the app in English the translation is the dictionary's: Portuguese.
-                let language = lang::pick(["Brazilian Portuguese", "Brazilian Portuguese", "Spanish"]);
+                let language = match settings::translation() {
+                    "pt" => "Brazilian Portuguese",
+                    "es" => "Spanish",
+                    "fr" => "French",
+                    "de" => "German",
+                    "it" => "Italian",
+                    _ => "English",
+                };
                 format!("Translate the passage into {language}. Keep the usual technical terms in English.")
             }
             Question::Example => "Give a short, concrete example of the idea in the passage. If it is about programming, make it code, up to \

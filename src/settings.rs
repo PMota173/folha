@@ -13,7 +13,7 @@ struct Choice {
     default: usize,
 }
 
-const CHOICES: [Choice; 9] = [
+const CHOICES: [Choice; 10] = [
     Choice {
         key: "font",
         name: "Font",
@@ -54,6 +54,13 @@ const CHOICES: [Choice; 9] = [
     Choice { key: "footer", name: "Footer", options: &[("shown", ""), ("hidden", "")], default: 0 },
     // In the order of the words in `lang`.
     Choice { key: "language", name: "Language", options: &[("English", ""), ("Português", ""), ("Español", "")], default: 0 },
+    // For the dictionary and the AI. The codes are the dictionaries'.
+    Choice {
+        key: "translation",
+        name: "Translate to",
+        options: &[("English", "en"), ("Português", "pt"), ("Español", "es"), ("Français", "fr"), ("Deutsch", "de"), ("Italiano", "it")],
+        default: 0,
+    },
     // See `wants_summary` in `reader.rs`.
     Choice { key: "summary", name: "Summary", options: &[("only with r", ""), ("at the end of each chapter", "")], default: 0 },
 ];
@@ -61,10 +68,12 @@ const CHOICES: [Choice; 9] = [
 pub const SIZE: usize = 1;
 pub const FOOTER: usize = 6;
 const LANGUAGE: usize = 7;
+const TRANSLATION: usize = 8;
 /// The row of the books folder: the theme comes before the choices, and it comes after them.
 pub const BOOKS: usize = CHOICES.len() + 1;
 pub const NOTES: usize = BOOKS + 1;
-pub const QUESTIONS: usize = NOTES + 1;
+pub const DICTIONARIES: usize = NOTES + 1;
+pub const QUESTIONS: usize = DICTIONARIES + 1;
 pub const ASSISTANT: usize = QUESTIONS + 1;
 pub const SET_UP: usize = ASSISTANT + 1;
 
@@ -77,7 +86,11 @@ impl Settings {
         let state = state::load(file).unwrap_or_default();
         Settings(std::array::from_fn(|i| {
             let Choice { key, options, default, .. } = &CHOICES[i];
-            let default = if i == LANGUAGE { lang::of_system() } else { *default };
+            let default = match i {
+                LANGUAGE => lang::of_system(),
+                TRANSLATION => options.iter().position(|(_, code)| lang::system_is(code)).unwrap_or(*default),
+                _ => *default,
+            };
             state.setting(key).filter(|chosen| *chosen < options.len()).unwrap_or(default)
         }))
     }
@@ -127,6 +140,21 @@ impl Settings {
         }
         css
     }
+}
+
+/// The language the reader wants translations in, as a code.
+pub fn translation() -> &'static str {
+    CHOICES[TRANSLATION].options[Settings::load(&state::file()).0[TRANSLATION]].1
+}
+
+/// The name of a language of translations.
+pub fn language_name(code: &str) -> &'static str {
+    CHOICES[TRANSLATION].options.iter().find(|(_, other)| *other == code).map_or("", |(name, _)| name)
+}
+
+pub fn translate_to(code: &str) -> std::io::Result<()> {
+    let place = CHOICES[TRANSLATION].options.iter().position(|(_, other)| *other == code).unwrap_or(0);
+    state::save_setting(&state::file(), CHOICES[TRANSLATION].key, place)
 }
 
 /// `folha config`: lists the settings or changes one, from the terminal. In English, as the names that are saved.

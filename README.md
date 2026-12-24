@@ -92,7 +92,7 @@ Other things it does:
 - Opens footnotes below the page, so you don't lose your place
 - Shows two pages side by side in a wide window
 - Saves web articles as books
-- Looks words up in an offline English to Portuguese dictionary
+- Looks English words up offline, in Portuguese, Spanish, French, German or Italian. You download only the dictionaries you want, 1 to 3 MB each
 - Keeps a summary of each chapter, free or answering questions you write yourself, and can ask for one when you finish
 - Speaks English, Portuguese and Spanish
 
@@ -159,7 +159,7 @@ folha keeps its files in `~/.local/state/folha`:
 - `state.json` has your positions, bookmarks, highlights and settings. Back this one up.
 - `reading.jsonl` has the time spent on each page, one line per visit.
 
-There is no account and no telemetry. folha goes online only when you save an article or ask an AI about a passage. In that case the one you chose gets the passage, some of the text around it and the book's title. Books can't run scripts or load anything from the network.
+There is no account and no telemetry. folha goes online only when you save an article, download a dictionary or ask an AI about a passage. The AI you chose gets the passage, some of the text around it and the book's title. Books can't run scripts or load anything from the network.
 
 ## Contributing
 
@@ -181,6 +181,6 @@ FOLHA_PROFILE=target/reader tools/shots.sh home 1280x800 retro-82 p:1
 
 - Inspired by [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader), a firmware for small e-ink readers.
 - Articles are extracted with Mozilla's [Readability](https://github.com/mozilla/readability) (Apache 2.0).
-- The dictionary joins [FreeDict](https://freedict.org) and [Wiktionary](https://www.wiktionary.org); see [its licenses](data/dictionary/README.md).
+- The dictionaries join [WikDict](https://www.wikdict.com) and [Wiktionary](https://www.wiktionary.org), under [CC BY-SA](data/dictionary/README.md).
 - [Courier Prime](https://quoteunquoteapps.com/courierprime/) is by Alan Dague-Greene (OFL).
 - The books in the pictures are in the public domain, from [Project Gutenberg](https://www.gutenberg.org). The reading history in them is invented.

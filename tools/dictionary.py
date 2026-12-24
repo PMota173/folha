@@ -1,82 +1,89 @@
 #!/usr/bin/env python3
-"""Builds data/dictionary/en-pt.zip from FreeDict and the Portuguese Wiktionary.
+"""Builds a dictionary from English for folha, out of WikDict and Wiktionary (both CC BY-SA).
 
-Usage: dictionary.py eng-por.tei pt-extract.jsonl.gz out.zip
-One line per word: word, tab, meanings separated by " | ". A line "word<tab>=lemma" points to another word.
+Usage: dictionary.py CODE WIKDICT.sqlite3 WIKTIONARY.jsonl FRENCH.jsonl OUT_FOLDER
+
+WIKDICT     en-CODE.sqlite3 from https://download.wikdict.com/dictionaries/sqlite/2/
+WIKTIONARY  the English words of the Wiktionary written in CODE, from https://kaikki.org
+FRENCH      the same from the French one, which knows the most inflected forms
+
+One line per word: word, tab, meanings separated by " | ". A meaning "=lemma" points to another word.
+Prints the row for data/dictionary/list.tsv: code, bytes, words, SHA-256.
 """
-import gzip, json, re, sys, zipfile
-import xml.etree.ElementTree as ET
+import hashlib, json, pathlib, re, sqlite3, sys, zipfile
 
-tei, wiktionary, out = sys.argv[1:]
+code, wikdict, wiktionary, french, out = sys.argv[1:]
+KINDS = {
+    "pt": ("s.", "v.", "adj.", "adv."), "es": ("s.", "v.", "adj.", "adv."), "fr": ("n.", "v.", "adj.", "adv."),
+    "de": ("Subst.", "V.", "Adj.", "Adv."), "it": ("s.", "v.", "agg.", "avv."),
+}[code]
+KINDS = dict(zip(("noun", "verb", "adj", "adv"), KINDS)) | dict(zip(("Noun", "Verb", "Adjective", "Adverb"), KINDS))
 words, forms = {}, {}
 
+
 def clean(text):
-    return re.sub(r"\s+", " ", text.replace("|", "/")).strip(" .;")
+    return re.sub(r"\s+", " ", text.replace("|", "/").replace("\u200b", "")).strip(" .;")
 
-def add(word, meaning, kind=""):
+
+def is_word(word):
+    return re.fullmatch(r"[^\W\d_](?:[\w' -]{0,38}\w)?", word) is not None
+
+
+def add(word, meaning, kind):
     word, meaning = clean(word).lower(), clean(meaning)
-    if not word or not meaning or len(word) > 40 or len(meaning) > 220:
+    meanings = words.setdefault(word, []) if is_word(word) else None
+    if meanings is None or not meaning or len(meaning) > 220 or len(meanings) >= 6:
         return
-    meanings = words.setdefault(word, [])
-    text = f"({kind}) {meaning}" if kind else meaning
-    known = " ".join(meanings).lower()
-    if meaning.lower() not in known and len(meanings) < 6:
-        meanings.append(text)
+    if not any(meaning.lower() in known.lower() for known in meanings):
+        meanings.append(f"({KINDS[kind]}) {meaning}" if kind in KINDS else meaning)
 
-KINDS = {"noun": "s.", "verb": "v.", "adj": "adj.", "adv": "adv.", "prep": "prep.", "conj": "conj.", "pron": "pron."}
-with gzip.open(wiktionary, "rt") as lines:
-    for line in lines:
-        if '"lang_code": "en"' not in line and '"lang_code":"en"' not in line:
-            continue
-        entry = json.loads(line)
-        if entry.get("lang_code") != "en" or not entry.get("word"):
-            continue
-        word = entry["word"]
+
+def read(file):
+    with open(file) as lines:
+        for line in lines:
+            entry = json.loads(line)
+            if entry.get("word"):
+                yield entry
+
+
+# The translations first: short, and the best known sense on top.
+rows = sqlite3.connect(f"file:{wikdict}?mode=ro", uri=True).execute(
+    "SELECT written_rep, lexentry, trans_list FROM translation WHERE is_good OR score >= 10 ORDER BY written_rep, score DESC, sense_num"
+)
+given = set()
+# Names last, and only where there is no word written like them: "Set" isn't what "set" means.
+for word, entry, translations in sorted(rows, key=lambda row: row[0] != row[0].lower()):
+    if word != word.lower() and word.lower() in words:
+        continue
+    kind = next((kind for kind in KINDS if f"__{kind}__" in (entry or "")), "")
+    new = [text for text in translations.split(" | ") if (word, kind, text.lower()) not in given and "+ comp" not in text][:5]
+    given.update((word, kind, text.lower()) for text in new)
+    add(word, ", ".join(new), kind)
+
+for entry in read(wiktionary):
+    for sense in entry.get("senses", []):
+        if not sense.get("form_of") and sense.get("glosses"):
+            add(entry["word"], sense["glosses"][-1], entry.get("pos"))
+
+for file in (wiktionary, french):
+    for entry in read(file):
         for sense in entry.get("senses", []):
-            for target in sense.get("form_of", []) or []:
-                if target.get("word"):
-                    forms.setdefault(word.lower(), target["word"].lower())
-            if not sense.get("form_of"):
-                for gloss in sense.get("glosses", [])[:1]:
-                    add(word, gloss, KINDS.get(entry.get("pos"), ""))
+            for lemma in sense.get("form_of") or []:
+                forms.setdefault(entry["word"].lower(), clean(lemma.get("word", "")).lower())
         for form in entry.get("forms", []):
-            text = form.get("form", "")
-            if re.fullmatch(r"[A-Za-z'-]{2,40}", text) and text.lower() != word.lower():
-                forms.setdefault(text.lower(), word.lower())
+            if re.fullmatch(r"[A-Za-z'-]{2,40}", form.get("form", "")):
+                forms.setdefault(form["form"].lower(), entry["word"].lower())
 
-ns = {"t": "http://www.tei-c.org/ns/1.0"}
-for entry in ET.parse(tei).getroot().iter("{http://www.tei-c.org/ns/1.0}entry"):
-    quotes = [q.text for q in entry.iterfind(".//t:cit[@type='trans']/t:quote", ns) if q.text]
-    for orth in entry.iterfind("./t:form/t:orth", ns):
-        if quotes and orth.text:
-            add(orth.text, ", ".join(dict.fromkeys(clean(q) for q in quotes)))
-
-# Common in technical books and missing from both.
-for word, meaning in {
-    "trade-off": "compromisso, troca: ganhar numa coisa abrindo mão de outra", "nonobvious": "que não é óbvio",
-    "overexposure": "exposição excessiva", "conjoined": "unido, ligado de forma inseparável", "caller": "quem chama (uma função)",
-    "substring": "trecho de um texto (string)", "wrapper": "invólucro, camada que envolve outra", "overhead": "custo extra, sobrecarga",
-    "boilerplate": "código repetitivo, exigido mas sem conteúdo próprio", "workaround": "solução de contorno", "throughput": "vazão, taxa de processamento",
-    "snippet": "trecho curto de código", "retry": "tentar de novo; nova tentativa", "startup": "empresa iniciante; inicialização",
-    "tactical": "tático", "iteration": "iteração, repetição", "retrieve": "buscar, recuperar", "invest": "investir", "tend": "tender a; cuidar de",
-    "would": "verbo auxiliar: faria, iria (condicional)", "cannot": "não pode, não consegue", "specialized": "especializado", "unimportant": "sem importância",
-    "embedding": "vetor que representa o significado de um texto ou item", "scalability": "escalabilidade", "latency": "latência, tempo de resposta",
-}.items():
-    add(word, meaning)
-for form, lemma in {
-    "been": "be", "was": "be", "were": "be", "driven": "drive", "drove": "drive", "understood": "understand", "built": "build", "thrown": "throw",
-    "threw": "throw", "written": "write", "wrote": "write", "chosen": "choose", "chose": "choose", "hidden": "hide", "hid": "hide", "broken": "break",
-    "broke": "break", "taken": "take", "took": "take", "given": "give", "gave": "give", "known": "know", "knew": "know", "shown": "show", "held": "hold",
-    "kept": "keep", "led": "lead", "left": "leave", "made": "make", "meant": "mean", "met": "meet", "paid": "pay", "ran": "run", "said": "say",
-    "sought": "seek", "sent": "send", "spent": "spend", "thought": "think", "taught": "teach", "told": "tell", "found": "find", "felt": "feel",
-    "dealt": "deal", "fell": "fall", "fallen": "fall", "grew": "grow", "grown": "grow", "began": "begin", "begun": "begin", "brought": "bring",
-    "bought": "buy", "caught": "catch", "went": "go", "gone": "go", "arose": "arise", "arisen": "arise", "bound": "bind", "tradeoff": "trade-off",
-}.items():
-    forms.setdefault(form, lemma)
-lines = [f"{word}\t{' | '.join(meanings)}" for word, meanings in words.items()]
-lines += [f"{form}\t={lemma}" for form, lemma in forms.items() if form not in words and lemma in words]
-info = zipfile.ZipInfo("en-pt.tsv", (2026, 1, 1, 0, 0, 0))
+words = {word: meanings for word, meanings in words.items() if meanings}
+entries = {word: list(meanings) for word, meanings in words.items()}
+for form, lemma in forms.items():
+    if lemma in words and lemma != form and is_word(form):
+        entries.setdefault(form, []).append(f"={lemma}")
+lines = [f"{word}\t{' | '.join(meanings)}" for word, meanings in entries.items()]
+info = zipfile.ZipInfo(f"en-{code}.tsv", (2026, 1, 1, 0, 0, 0))
 info.compress_type = zipfile.ZIP_DEFLATED
-with zipfile.ZipFile(out, "w") as archive:
+file = pathlib.Path(out) / f"en-{code}.zip"
+with zipfile.ZipFile(file, "w") as archive:
     archive.writestr(info, "\n".join(sorted(lines)) + "\n", compresslevel=9)
-print(len(words), "words,", len(lines) - len(words), "forms")
+data = file.read_bytes()
+print(code, len(data), len(words), hashlib.sha256(data).hexdigest(), sep="\t")

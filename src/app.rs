@@ -7,6 +7,7 @@ use crate::{
     lang::{self, follow, tr},
     article,
     assistant,
+    dictionary::{self, Dictionary},
     card::Card,
     epub::{self, Epub},
     form::Form,
@@ -79,6 +80,10 @@ pub struct App {
     /// Whether the prompt is asking for an article's address.
     linking: Cell<bool>,
     downloading: Cell<bool>,
+    /// Whether the sheet shows the dictionaries instead of the settings.
+    picking: Cell<bool>,
+    /// The dictionary on its way, by its place in the list.
+    fetching: Cell<Option<usize>>,
     /// The article just saved, to open with an empty address.
     saved: RefCell<Option<PathBuf>>,
 }
@@ -276,6 +281,8 @@ impl App {
             prompt_hint,
             linking: Cell::new(false),
             downloading: Cell::new(false),
+            picking: Cell::default(),
+            fetching: Cell::default(),
             saved: RefCell::default(),
             entries: RefCell::default(),
             reader: RefCell::default(),
@@ -333,6 +340,7 @@ impl App {
         self.sheet.connect_chosen(move |row| {
             let Some(app) = weak.upgrade() else { return };
             match row {
+                _ if app.picking.get() => app.pick_dictionary(row),
                 0 => app.themes.show(app.home.sample()),
                 settings::ASSISTANT => app.close_layer(),
                 settings::BOOKS.. => app.open_setting(row),
@@ -547,6 +555,7 @@ impl App {
                 let start = notes::folder().unwrap_or_else(glib::home_dir);
                 self.choose_folder(tr("Notes folder"), "notes", start, |app| app.show_settings(settings::NOTES));
             }
+            settings::DICTIONARIES => self.show_dictionaries(0),
             settings::SET_UP => {
                 if let Err(e) = assistant::set_up() {
                     self.say(&e);
@@ -556,6 +565,69 @@ impl App {
                 self.sheet.widget.set_visible(false);
                 self.form.show_questions(&state::load(&state::file()).unwrap_or_default().questions());
             }
+        }
+    }
+
+    fn show_dictionaries(self: &Rc<Self>, selected: usize) {
+        self.picking.set(true);
+        self.sample.set_visible(false);
+        let chosen = dictionary::chosen().map(|dictionary| dictionary.code);
+        let row = |(i, dictionary): (usize, &Dictionary)| {
+            let name = settings::language_name(dictionary.code);
+            let name = if chosen == Some(dictionary.code) { format!("[{name}]") } else { format!(" {name} ") };
+            let size = t!("{} MB · {} thousand words", format!("{:.1}", dictionary.bytes as f64 / 1e6), dictionary.words / 1000);
+            let now = match self.fetching.get() {
+                Some(other) if other == i => t!("downloading, {}%", dictionary.progress()),
+                _ if dictionary.is_here() => tr("on this computer").into(),
+                _ => size,
+            };
+            Row { text: format!("<b>{name:<14}</b> {now}"), ..Row::default() }
+        };
+        let rows = dictionary::ALL.iter().enumerate().map(row).collect();
+        self.sheet.show(tr("Dictionaries from English"), "", tr("enter downloads or uses · x removes · esc back"), rows, selected);
+    }
+
+    /// Uses a dictionary, downloading it first if it isn't here.
+    fn pick_dictionary(self: &Rc<Self>, row: usize) {
+        let Some(dictionary) = dictionary::ALL.get(row) else { return };
+        if dictionary.is_here() {
+            return self.use_dictionary(row);
+        }
+        if self.fetching.get().is_some() {
+            return self.say(tr("still downloading the last one…"));
+        }
+        self.fetching.set(Some(row));
+        self.show_dictionaries(row);
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let done = dictionary.download().await;
+            app.fetching.set(None);
+            match done {
+                Ok(()) => app.use_dictionary(row),
+                Err(e) => app.say(&e),
+            }
+            app.show_dictionaries_again();
+        });
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local(std::time::Duration::from_millis(300), move || {
+            let Some(app) = weak.upgrade().filter(|app| app.fetching.get().is_some()) else { return glib::ControlFlow::Break };
+            app.show_dictionaries_again();
+            glib::ControlFlow::Continue
+        });
+    }
+
+    fn use_dictionary(self: &Rc<Self>, row: usize) {
+        if let Err(e) = settings::translate_to(dictionary::ALL[row].code) {
+            self.say(&t!("I couldn't save it: {}", e));
+        }
+        self.settings.set(Settings::load(&state::file()));
+        self.show_dictionaries_again();
+    }
+
+    /// Follows a download, if they are still in sight.
+    fn show_dictionaries_again(self: &Rc<Self>) {
+        if self.sheet.is_open() && self.picking.get() {
+            self.show_dictionaries(self.sheet.selected().unwrap_or(0));
         }
     }
 
@@ -801,6 +873,17 @@ impl App {
         }
         if self.sheet.is_open() {
             let choice = self.sheet.selected().unwrap_or(0);
+            if self.picking.get() {
+                let Some(dictionary) = dictionary::ALL.get(choice).filter(|dictionary| key == Key::x && dictionary.is_here()) else {
+                    return self.sheet.key(key);
+                };
+                // Without asking: enter brings it back.
+                if let Err(e) = dictionary.remove() {
+                    self.say(&t!("I couldn't remove it: {}", e));
+                }
+                self.show_dictionaries(choice);
+                return Some(true);
+            }
             let step = match key {
                 Key::h | Key::Left | Key::minus => -1,
                 Key::l | Key::Right | Key::plus | Key::equal => 1,
@@ -897,6 +980,8 @@ impl App {
             self.themes.give_up();
             self.themes.widget.set_visible(false);
             return self.show_settings(0);
+        } else if self.sheet.is_open() && self.picking.get() {
+            return self.show_settings(settings::DICTIONARIES);
         } else if self.sheet.is_open() {
             self.sheet.widget.set_visible(false);
         } else if self.poster.is_visible() {
@@ -915,6 +1000,7 @@ impl App {
     }
 
     fn show_settings(self: &Rc<Self>, selected: usize) {
+        self.picking.set(false);
         let row = |(name, options, chosen): (&str, Vec<&str>, usize)| {
             let options = options.iter().enumerate();
             let options = options.map(|(i, option)| if i == chosen { format!("<b>[{option}]</b>") } else { format!(" {option} ") });
@@ -933,9 +1019,11 @@ impl App {
         let plain = |name: &str, value: &str| Row { text: format!("<b>{name:<14}</b> {}", glib::markup_escape_text(value)), ..Row::default() };
         let questions = state::load(&state::file()).unwrap_or_default().questions();
         let (found, helper) = (assistant::found(), assistant::chosen());
+        let here: Vec<_> = dictionary::ALL.iter().filter(|dictionary| dictionary.is_here()).map(|dictionary| settings::language_name(dictionary.code)).collect();
         let mut others = vec![
             plain(tr("Books folder"), &library::tilde(&library::folder())),
             plain(tr("Notes folder"), &notes::folder().map_or_else(|| tr("not chosen yet").into(), |folder| library::tilde(&folder))),
+            plain(tr("Dictionaries"), &if here.is_empty() { tr("none yet").into() } else { here.join(" · ") }),
             plain(tr("Questions"), &if questions.is_empty() { tr("none, one free field").into() } else { questions.join(" · ") }),
         ];
         match helper {
@@ -1025,7 +1113,7 @@ impl App {
         if books && self.reader.borrow().is_none() {
             self.refresh();
         }
-        if self.sheet.is_open() {
+        if self.sheet.is_open() && !self.picking.get() {
             self.show_settings(self.sheet.selected().unwrap_or(0));
         }
     }

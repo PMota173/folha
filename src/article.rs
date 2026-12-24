@@ -113,7 +113,6 @@ fn download(article: &Value, folder: &Path) -> Vec<Option<(Vec<u8>, String)>> {
     (0..urls.len()).map(image).collect()
 }
 
-/// A free file name for the book, or the one it already has.
 /// Whether a folder's name is the articles', however the reader writes it.
 pub fn is_shelf(name: &str) -> bool {
     name.eq_ignore_ascii_case(SHELF)
@@ -126,6 +125,7 @@ fn shelf(books: &Path) -> PathBuf {
     there.next().unwrap_or_else(|| books.join(SHELF))
 }
 
+/// A free file name for the book, or the one it already has.
 pub fn place(shelf: &Path, title: &str, key: &str) -> PathBuf {
     let clean: String = title.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");

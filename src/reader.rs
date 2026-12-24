@@ -67,6 +67,8 @@ pub struct Reader {
     answer: Panel,
     /// Words on the page, to complete what is typed.
     words: RefCell<Vec<String>>,
+    /// The text of the open dictionary.
+    dictionary: RefCell<std::sync::Arc<String>>,
     question: RefCell<gio::Cancellable>,
     /// Shown for a moment in place of the section.
     notice: RefCell<String>,
@@ -168,6 +170,7 @@ impl Reader {
             panel,
             answer,
             words: RefCell::default(),
+            dictionary: RefCell::default(),
             question: RefCell::default(),
             notice: RefCell::default(),
             pace: Cell::new(None),
@@ -548,8 +551,15 @@ impl Reader {
         let (reader, word) = (self.clone(), word.to_owned());
         self.run("folha.words()", move |words| {
             reader.words.replace(words.and_then(|words| serde_json::from_str(&words).ok()).unwrap_or_default());
-            reader.layout.set_can_focus(false);
-            reader.answer.show_entry(tr("Dictionary"), tr("start typing the word"), &word, tr("completes with the words on the page · esc back"));
+            glib::spawn_future_local(async move {
+                let dictionary = dictionary::open().await;
+                reader.layout.set_can_focus(false);
+                let Some(dictionary) = dictionary else {
+                    return reader.answer.show_text(tr("Dictionary"), tr("There is no dictionary here yet. Choose one in the settings."), tr("esc back"));
+                };
+                reader.dictionary.replace(dictionary);
+                reader.answer.show_entry(tr("Dictionary"), tr("start typing the word"), &word, tr("completes with the words on the page · esc back"));
+            });
         });
     }
 
@@ -561,11 +571,12 @@ impl Reader {
         }
         let words = self.words.borrow();
         let on_page = words.iter().map(String::as_str).filter(|word| word.starts_with(&typed));
+        let dictionary = self.dictionary.borrow();
         let mut found: Vec<(&str, String)> = vec![];
-        for word in std::iter::once(typed.as_str()).chain(on_page) {
-            let Some((base, meanings)) = dictionary::find(word).filter(|(base, _)| found.iter().all(|(other, _)| other != base)) else {
+        for (base, meanings) in std::iter::once(typed.as_str()).chain(on_page).flat_map(|word| dictionary::find(&dictionary, word)) {
+            if found.iter().any(|(other, _)| *other == base) {
                 continue;
-            };
+            }
             let meanings: Vec<_> = meanings.into_iter().map(|meaning| glib::markup_escape_text(meaning)).collect();
             found.push((base, format!("<b>{}</b>  {}", glib::markup_escape_text(base), meanings.join(" · "))));
             if found.len() == 4 {
