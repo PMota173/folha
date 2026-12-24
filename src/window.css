@@ -47,6 +47,18 @@ row:focus .source { opacity: .85; }
 .end .big { padding: 26px 0 6px; }
 .end .done { padding: 18px 0 0; }
 
+/* The page behind stays in sight, but faded. */
+.veil { background: color-mix(in srgb, var(--bg) 72%, transparent); }
+.confirm { background: var(--bg); border: 2px solid var(--fg); padding: 24px 28px 4px; margin: 24px; box-shadow: 8px 8px 0 color-mix(in srgb, var(--fg) 45%, transparent); }
+.confirm > .title { font-size: 1.35em; }
+.lost { line-height: 1.3; margin: 16px 0 4px; padding: 0 0 0 14px; border-left: 2px solid currentColor; }
+.confirm > .dim { padding: 10px 0 0; }
+.confirm > .status { padding: 8px 0 14px; }
+.choices { padding: 22px 0 8px; }
+.choice { border: 1px solid var(--fg); padding: 9px 18px 7px; font-weight: bold; }
+.choice:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.choice:focus { background: var(--fg); color: var(--bg); }
+
 .sheet { border-top: 2px solid var(--fg); padding: 16px 40px 0; }
 
 entry {

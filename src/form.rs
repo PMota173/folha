@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use gtk4::{self as gtk, prelude::*};
 
 use crate::{panel::{header, label, named, named_hint}, state::{Highlight, Summary}};
@@ -11,6 +13,8 @@ pub struct Form {
     chapter: gtk::Label,
     quotes: gtk::Label,
     fields: [gtk::TextView; 3],
+    /// The texts as they were when it opened.
+    before: RefCell<[String; 3]>,
 }
 
 impl Form {
@@ -39,7 +43,7 @@ impl Form {
         widget.append(&header("Summary").0);
         widget.append(&scroll);
         widget.append(&named_hint("enter goes to the next one and saves on the last · esc skips"));
-        Form { widget, chapter, quotes, fields }
+        Form { widget, chapter, quotes, fields, before: RefCell::default() }
     }
 
     pub fn is_open(&self) -> bool {
@@ -55,6 +59,7 @@ impl Form {
         for (field, text) in self.fields.iter().zip([&summary.idea, &summary.tradeoff, &summary.seen]) {
             field.buffer().set_text(text);
         }
+        self.before.replace(self.texts());
         self.widget.set_visible(true);
         self.fields[0].grab_focus();
     }
@@ -63,6 +68,12 @@ impl Form {
     pub fn next(&self) -> bool {
         let here = self.fields.iter().position(|field| field.has_focus()).unwrap_or(0);
         self.fields.get(here + 1).is_some_and(|field| field.grab_focus())
+    }
+
+    /// What was written since it opened.
+    pub fn unsaved(&self) -> Option<String> {
+        let texts = self.texts();
+        (texts != *self.before.borrow()).then(|| texts.join(" "))
     }
 
     /// Idea, trade-off and where it was seen.

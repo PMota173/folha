@@ -4,6 +4,7 @@ mod app;
 mod article;
 mod assistant;
 mod card;
+mod confirm;
 mod dictionary;
 mod dither;
 mod epub;

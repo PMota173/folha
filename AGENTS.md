@@ -9,7 +9,7 @@ Leitor de EPUB em Rust, GTK 4 e WebKitGTK 6. O alvo é o nível dos apps do Omar
 | Janela, teclas e troca de telas | `app.rs`, `main.rs`, `window.css` |
 | Home e biblioteca | `home.rs`, `shelf.rs`, `card.rs`, `library.rs` |
 | Leitura | `reader.rs` (GTK), `reader.js` (páginas, seleção, links), `page.css` (o texto) |
-| Listas, buscas e folhas | `panel.rs`, `quotes.rs`, `form.rs` |
+| Listas, buscas e folhas | `panel.rs`, `quotes.rs`, `form.rs`, `confirm.rs` |
 | Tempo de leitura | `log.rs` (grava), `stats.rs` (interpreta), `time.rs`, `poster.rs`, `report.rs` |
 | Desenho | `pen.rs`, `dither.rs`, `ruler.rs`, `theme.rs` |
 | Dados | `epub.rs`, `state.rs`, `settings.rs`, `vault.rs` (Obsidian) |
@@ -31,6 +31,7 @@ Várias pessoas ou agentes podem trabalhar juntos: cada um na própria worktree,
 - Uma tinta sobre um papel, as duas cores do tema. No lugar de cinza, pontilhado (`Pen`) ou opacidade no texto secundário.
 - Courier Prime na interface; no livro, a fonte escolhida.
 - O foco é um bloco invertido. A opção escolhida aparece `[assim]`.
+- O que não tem volta pergunta antes, com `confirm.rs`: mostra o que se perde, o botão diz a ação e o foco começa no seguro. O que a mesma tecla desfaz, como o marcador, não pergunta.
 - Os rodapés mostram só teclas que funcionam ali (`hint` põe a tecla em negrito). Toda tecla de leitura aparece em `?`.
 - A régua é o livro em escala, e o pontilhado de sumário liga o nome ao número.
 - Tudo funciona pelo teclado, em meia tela e em quarto de tela, em tema claro e escuro.

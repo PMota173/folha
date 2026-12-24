@@ -3,6 +3,7 @@ use std::{cell::{Cell, RefCell}, collections::HashSet, path::{Path, PathBuf}, rc
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 
 use crate::{
+    confirm::{self, Confirm},
     lang::{self, follow, tr},
     article::{self, SHELF},
     card::Card,
@@ -51,11 +52,13 @@ pub struct App {
     sample: Canvas,
     highlights: Panel,
     quotes: Rc<Quotes>,
-    /// What the highlights panel shows, and the row waiting for a second `x`.
+    /// What the highlights panel shows.
     kept: RefCell<Vec<Kept>>,
-    dropping: Cell<Option<usize>>,
+    confirm: Rc<Confirm>,
     prompt: gtk::Box,
     note: gtk::Entry,
+    /// The note as it was before being changed.
+    written: RefCell<String>,
     /// Book, chapter and offset of the highlight whose note is being written.
     noting: RefCell<Option<(String, usize, u64)>>,
     prompt_hint: gtk::Label,
@@ -248,6 +251,8 @@ impl App {
         for layer in [&highlights.widget, &time.widget, &poster, &form.widget, &sheet.widget, &prompt] {
             layers.add_overlay(layer);
         }
+        let confirm = Confirm::new();
+        layers.add_overlay(&confirm.widget);
         window.set_child(Some(&layers));
 
         let this = Rc::new(App {
@@ -256,7 +261,8 @@ impl App {
             period: Cell::new(Period::this_month()),
             settings: Cell::new(settings),
             kept: RefCell::default(),
-            dropping: Cell::new(None),
+            confirm,
+            written: RefCell::default(),
             noting: RefCell::default(),
             prompt_hint,
             linking: Cell::new(false),
@@ -324,7 +330,14 @@ impl App {
             if app.linking.get() {
                 app.save_article(&note.text());
             } else {
-                app.save_note(&note.text());
+                let (new, old) = (note.text(), app.written.borrow().clone());
+                if !new.trim().is_empty() || old.trim().is_empty() {
+                    return app.save_note(&new);
+                }
+                let weak = weak.clone();
+                app.confirm.ask(tr("Delete this note?"), &old, tr("The highlight stays."), [tr("cancel"), tr("delete")], move || {
+                    weak.upgrade().inspect(|app| app.save_note(""));
+                });
             }
         });
 
@@ -553,10 +566,20 @@ impl App {
     /// The panels over everything: note, settings and highlights. Like `Reader::key`.
     fn layer_key(self: &Rc<Self>, key: gdk::Key) -> Option<bool> {
         use gdk::Key;
+        if self.confirm.is_open() {
+            self.confirm.key(key);
+            return Some(true);
+        }
         let open = self.prompt.is_visible() || self.form.is_open() || self.sheet.is_open() || self.poster.is_visible()
             || self.time.is_open() || self.highlights.is_open();
         if open && key == Key::Escape {
-            self.close_layer();
+            match self.unsaved() {
+                Some(text) => {
+                    let app = self.clone();
+                    confirm::discard(&self.confirm, &text, move || app.close_layer());
+                }
+                None => self.close_layer(),
+            }
             return Some(true);
         }
         if self.prompt.is_visible() {
@@ -627,9 +650,6 @@ impl App {
         }
         if self.highlights.is_open() {
             let row = self.highlights.selected();
-            if key != Key::x && self.dropping.take().is_some() {
-                self.highlights.set_hint(HIGHLIGHT_KEYS);
-            }
             match (key, row) {
                 (Key::n, Some(row)) => {
                     let (key, highlight) = {
@@ -659,6 +679,17 @@ impl App {
             None if self.stack.visible_child_name().as_deref() == Some("home") => self.home.focus(),
             None => self.focus_first_match(),
         }
+    }
+
+    /// What was written in the panel on top and closing it would lose.
+    fn unsaved(&self) -> Option<String> {
+        let text = if self.prompt.is_visible() {
+            let text = self.note.text().to_string();
+            (!self.linking.get() && text != *self.written.borrow()).then_some(text)
+        } else {
+            self.form.is_open().then(|| self.form.unsaved()).flatten()
+        };
+        text.filter(|text| !text.trim().is_empty())
     }
 
     /// Closes the panel on top.
@@ -778,7 +809,6 @@ impl App {
         }
         let rows = self.quotes.rows(books);
         self.kept.replace(kept);
-        self.dropping.set(None);
         self.cover_up(true);
         let nothing = tr("No highlights yet. While reading, v picks a passage and enter highlights it.");
         let count = poster::plural(rows.len(), tr("passage"), tr("passages")).unwrap_or_default();
@@ -803,17 +833,24 @@ impl App {
     }
 
     fn drop_highlight(self: &Rc<Self>, row: usize) {
-        if self.dropping.replace(Some(row)) != Some(row) {
-            return self.highlights.set_hint(tr("x again deletes the highlight · any other key cancels"));
-        }
-        let (key, place) = {
+        let (key, highlight) = {
             let Kept { key, highlight, .. } = &self.kept.borrow()[row];
-            (key.clone(), (highlight.chapter, highlight.offset))
+            (key.clone(), highlight.clone())
         };
-        let dropped = state::change_highlights(&state::file(), &key, |all| {
-            all.retain(|h| (h.chapter, h.offset) != place);
+        let detail = match (highlight.note.is_empty(), highlight.sent) {
+            (true, false) => "",
+            (true, true) => tr("The copy in obsidian stays."),
+            (false, false) => tr("Your note on it goes too."),
+            (false, true) => tr("Your note on it goes too. The copy in obsidian stays."),
+        };
+        let app = self.clone();
+        self.confirm.ask(tr("Delete this highlight?"), &format!("“{}”", highlight.text.trim()), detail, [tr("cancel"), tr("delete")], move || {
+            let place = (highlight.chapter, highlight.offset);
+            let dropped = state::change_highlights(&state::file(), &key, |all| {
+                all.retain(|h| (h.chapter, h.offset) != place);
+            });
+            app.highlights_changed(dropped, row);
         });
-        self.highlights_changed(dropped, row);
     }
 
     /// Shows the panel and the page as they are now, or why the change wasn't saved.
@@ -1008,6 +1045,7 @@ impl App {
     fn ask(&self, what: &str, text: &str, hint: &str) {
         self.note.set_placeholder_text(Some(what));
         self.note.set_text(text);
+        self.written.replace(text.to_owned());
         self.prompt_hint.set_markup(&panel::hint(hint));
         self.stack.set_can_focus(false);
         self.highlights.widget.set_can_focus(false);
