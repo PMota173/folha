@@ -233,8 +233,8 @@ impl Home {
         });
         let count = [plural(books, tr("book"), tr("books")), plural(articles, tr("article"), tr("articles"))].into_iter().flatten().collect::<Vec<_>>();
         let highlights: usize = facts.entries.iter().map(|entry| facts.state.highlights(&entry.key).len()).sum();
-        let month = Period::this_month();
-        let time = stats::totals(facts.readings.iter().filter(|r| month.has(r.at))).seconds;
+        let month = Period::this_month().span();
+        let time = stats::totals(facts.readings.iter().filter(|r| month.contains(&r.at))).seconds;
         let details = [
             if count.is_empty() { tr("no books yet").into() } else { count.join(", ") },
             if highlights > 0 { t!("{} saved", highlights) } else { tr("none yet").into() },
@@ -438,7 +438,8 @@ impl Home {
             }
             2 => {
                 let month = Period::this_month();
-                let totals = stats::totals(facts.readings.iter().filter(|r| month.has(r.at)));
+                let span = month.span();
+                let totals = stats::totals(facts.readings.iter().filter(|r| span.contains(&r.at)));
                 let (title, pace) = match totals.pages {
                     0 => (tr("Nothing read this month").into(), String::new()),
                     _ => (t!("{} in {}", stats::duration(totals.seconds), report::period_name(month)), report::pace_text(totals.pace)),

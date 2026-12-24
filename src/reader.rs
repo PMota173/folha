@@ -1213,6 +1213,12 @@ fn web_view() -> WebView {
     });
 
     let settings = webkit6::Settings::builder().enable_javascript_markup(false).build();
+    // The policy doesn't cover <link rel="preconnect">, that tells a server when the book is opened.
+    for feature in webkit6::Settings::all_features().iter().flat_map(|all| (0..all.length()).filter_map(|i| all.get(i))) {
+        if feature.identifier().is_some_and(|name| name == "LinkPreconnect") {
+            settings.set_feature_enabled(&feature, false);
+        }
+    }
     let view = WebView::builder()
         .web_context(&context)
         .network_session(&NetworkSession::new_ephemeral())

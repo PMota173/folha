@@ -2,9 +2,9 @@
 
 use std::{cell::{Cell, RefCell}, path::Path, path::PathBuf, rc::Rc};
 
-use gtk4::{self as gtk, gdk, gdk_pixbuf::Pixbuf, gio, glib, graphene, pango, prelude::*};
+use gtk4::{self as gtk, gdk, gio, glib, graphene, pango, prelude::*};
 
-use crate::{lang::tr, dither::dither, epub::Epub, pen::{Canvas, Pattern, Pen}, theme::Theme};
+use crate::{lang::tr, dither::{self, dither}, epub::Epub, pen::{Canvas, Pattern, Pen}, theme::Theme};
 
 /// Board the books stand on.
 pub const BOARD: i32 = 28;
@@ -52,8 +52,7 @@ pub struct Volume {
 /// As big as fits; any width goes if it is -1.
 pub fn cover_dots(path: &Path, theme: &Theme, width: i32, height: i32) -> Option<gdk::Texture> {
     let data = Epub::open(path).ok()?.cover()?;
-    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(data));
-    let image = Pixbuf::from_stream_at_scale(&stream, width, height, true, gio::Cancellable::NONE).ok()?;
+    let image = dither::open(data, width, height)?;
     let [dark, light] = theme.tones();
     Some(dither(&image, dark, light))
 }

@@ -50,7 +50,10 @@ pub async fn save(url: &str) -> Result<(PathBuf, usize)> {
 
 async fn extract(url: &str) -> Result<Value> {
     reader::prepare();
-    let view = WebView::builder().network_session(&NetworkSession::new_ephemeral()).is_muted(true).build();
+    let session = NetworkSession::new_ephemeral();
+    // The page runs its scripts here, and would leave files in the downloads folder.
+    session.connect_download_started(|_, download| download.cancel());
+    let view = WebView::builder().network_session(&session).is_muted(true).build();
     let failure = Rc::new(RefCell::new(None));
     let failed = failure.clone();
     view.connect_load_failed(move |_, _, _, error| {

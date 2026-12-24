@@ -10,6 +10,8 @@ type Result<T> = std::result::Result<T, String>;
 
 /// No real book has a single file this big; a zip bomb does.
 const MAX_ENTRY: u64 = 256 * 1024 * 1024;
+/// The same for the files folha reads itself. The biggest real ones have some 2 MB.
+const MAX_TEXT: u64 = 16 * 1024 * 1024;
 
 /// A line of the table of contents.
 pub struct Heading {
@@ -71,8 +73,19 @@ pub struct Epub {
     pub sizes: Vec<u64>,
 }
 
+/// A few kilobytes of these can take gigabytes, or minutes, once read: entities that repeat each other, namespaces inside
+/// namespaces, which are copied to every level, and thousands of attributes in a tag, compared in pairs.
+fn swells(xml: &str) -> bool {
+    xml.contains("<!ENTITY")
+        || xml.matches("xmlns").nth(4096).is_some()
+        || xml.split('<').any(|piece| piece.matches('=').nth(1000).is_some())
+}
+
 fn parse(xml: &str) -> std::result::Result<Document<'_>, roxmltree::Error> {
-    let options = ParsingOptions { allow_dtd: true, ..Default::default() };
+    if swells(xml) {
+        return Err(roxmltree::Error::NodesLimitReached);
+    }
+    let options = ParsingOptions { allow_dtd: true, nodes_limit: 200_000, ..Default::default() };
     Document::parse_with_options(xml, options)
 }
 
@@ -189,14 +202,14 @@ impl Epub {
             .any(|uri| self.spine.contains(&unescape(uri)))
     }
 
-    fn bytes(&mut self, path: &str) -> Result<Vec<u8>> {
+    fn bytes(&mut self, path: &str, most: u64) -> Result<Vec<u8>> {
         let entry = self.zip.by_name(path).map_err(|_| t!("{} is missing from the book", path))?;
         let mut data = vec![];
         entry
-            .take(MAX_ENTRY + 1)
+            .take(most + 1)
             .read_to_end(&mut data)
             .map_err(|e| t!("{} is damaged: {}", path, e))?;
-        if data.len() as u64 > MAX_ENTRY {
+        if data.len() as u64 > most {
             return Err(t!("{} is too big", path));
         }
         Ok(data)
@@ -204,18 +217,18 @@ impl Epub {
 
     pub fn cover(&mut self) -> Option<Vec<u8>> {
         let path = self.cover.clone()?;
-        self.bytes(&path).ok()
+        self.bytes(&path, MAX_ENTRY).ok()
     }
 
     fn text(&mut self, path: &str) -> Result<String> {
-        let data = self.bytes(path)?;
+        let data = self.bytes(path, MAX_TEXT)?;
         let text = String::from_utf8_lossy(&data);
         Ok(text.trim_start_matches('\u{feff}').to_owned())
     }
 
     /// A file of the book and the type to serve it as.
     pub fn resource(&mut self, path: &str) -> Result<(Vec<u8>, String)> {
-        let data = self.bytes(path)?;
+        let data = self.bytes(path, MAX_ENTRY)?;
         let mut mime = self.mimes.get(path).cloned().unwrap_or_else(|| {
             let (kind, _) = gtk4::gio::content_type_guess(Some(path), None::<&[u8]>);
             gtk4::gio::content_type_get_mime_type(&kind)
@@ -303,6 +316,8 @@ fn well_formed(xhtml: &str) -> bool {
         Ok(_) => true,
         // WebKit knows entities like &nbsp; when the page declares the XHTML DTD.
         Err(roxmltree::Error::UnknownEntityReference(..)) => xhtml.contains("//DTD XHTML"),
+        // Too much for folha to check, but WebKit reads it in its own process and with its own limits.
+        Err(roxmltree::Error::NodesLimitReached) => true,
         Err(_) => false,
     }
 }
@@ -338,6 +353,27 @@ pub mod tests {
         <item id="gone" href="sumiu.xhtml" media-type="application/xhtml+xml"/>
         </manifest><spine><itemref idref="a"/><itemref idref="gone"/><itemref idref="b"/></spine></package>"#,
     );
+
+    #[test]
+    fn refuses_files_that_swell() {
+        let nested = |n: usize| (0..n).map(|i| format!(r#"<a xmlns:p{i}="u">"#)).collect::<String>() + &"</a>".repeat(n);
+        let bombs = [
+            format!("<package>{}</package>", "<b/>".repeat(300_000)),
+            format!("<package>{}</package>", " ".repeat(MAX_TEXT as usize)),
+            nested(20_000),
+            format!("<package {}/>", (0..60_000).map(|i| format!(r#"a{i}="" "#)).collect::<String>()),
+            format!(r#"<!DOCTYPE p [<!ENTITY a "{}"><!ENTITY b "{}">]><package>&b;</package>"#, "A".repeat(100_000), "&a;".repeat(200)),
+        ];
+        for (i, bomb) in bombs.iter().enumerate() {
+            let path = write_book(&format!("bomb{i}"), &[CONTAINER, ("OPS/book.opf", bomb)]);
+            let start = std::time::Instant::now();
+            assert!(Epub::open(&path).is_err());
+            assert!(start.elapsed().as_secs() < 5, "bomb {i} took {:?}", start.elapsed());
+            std::fs::remove_file(path).unwrap();
+        }
+        // As a chapter, it is WebKit's to read.
+        assert!(well_formed(&bombs[4]));
+    }
 
     #[test]
     fn reads_metadata_and_spine() {

@@ -151,7 +151,11 @@ fn main() -> glib::ExitCode {
     });
     gtk_app.connect_open(move |gtk_app, files, _| {
         if let Some(path) = files.first().and_then(|file| file.path()) {
-            window(gtk_app).0.read(&path);
+            let (app, fresh) = window(gtk_app);
+            if fresh {
+                app.refresh();
+            }
+            app.read(&path);
         }
     });
     gtk_app.run()

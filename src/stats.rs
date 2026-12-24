@@ -1,6 +1,6 @@
 //! What the reading log means. The log is raw, so these rules can change without losing anything.
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fs, ops::Range, path::Path};
 
 use gtk4::glib;
 use serde_json::Value;
@@ -120,12 +120,14 @@ impl Period {
         }
     }
 
-    pub fn has(self, at: u64) -> bool {
-        let Ok(day) = glib::DateTime::from_unix_local(at as i64) else { return false };
-        match self {
-            Period::Month(year, month) => (day.year(), day.month()) == (year, month),
-            Period::Year(year) => day.year() == year,
-            Period::Always => true,
+    /// From its first second to the one after its last. Finding the date of each visit instead is slow with years of them.
+    pub fn span(self) -> Range<u64> {
+        let start = |year, month| glib::DateTime::from_local(year, month, 1, 0, 0, 0.0).map_or(0, |day| day.to_unix().max(0) as u64);
+        match (self, self.moved(1)) {
+            (Period::Month(year, month), Period::Month(next, after)) => start(year, month)..start(next, after),
+            (Period::Year(year), _) => start(year, 1)..start(year + 1, 1),
+            // The last year GLib knows.
+            _ => 0..start(9999, 1),
         }
     }
 }
@@ -264,6 +266,12 @@ mod tests {
 
     #[test]
     fn walks_through_periods() {
+        let december = Period::Month(2026, 12).span();
+        assert_eq!(december.end, Period::Month(2027, 1).span().start);
+        assert_eq!(december.end, Period::Year(2026).span().end);
+        let day = |at: u64| glib::DateTime::from_unix_local(at as i64).unwrap().format("%F %T").unwrap();
+        assert_eq!((day(december.start), day(december.end - 1)), ("2026-12-01 00:00:00".into(), "2026-12-31 23:59:59".into()));
+        assert!(Period::Always.span().contains(&december.start));
         assert_eq!(Period::Month(2026, 12).moved(1), Period::Month(2027, 1));
         assert_eq!(Period::Month(2026, 1).moved(-1), Period::Month(2025, 12));
         assert_eq!([20.0, 60.0 * 42.0, 3600.0 * 3.0 + 300.0].map(duration), ["<1 min", "42 min", "3h 05"]);

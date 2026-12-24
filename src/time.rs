@@ -285,7 +285,8 @@ impl Time {
     }
 
     pub fn show(&self, period: Period) {
-        let readings: Vec<_> = stats::load(&crate::log::file()).into_iter().filter(|r| r.seconds > 0.0 && period.has(r.at)).collect();
+        let span = period.span();
+        let readings: Vec<_> = stats::load(&crate::log::file()).into_iter().filter(|r| r.seconds > 0.0 && span.contains(&r.at)).collect();
         self.facts.replace(facts(period, &readings));
         self.piece.set(0);
         let name = report::period_name(period);

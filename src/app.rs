@@ -1,4 +1,4 @@
-use std::{cell::{Cell, RefCell}, collections::HashSet, path::{Path, PathBuf}, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::HashSet, path::{Path, PathBuf}, rc::Rc, time::{Duration, Instant}};
 
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 
@@ -87,6 +87,8 @@ pub struct App {
     fetching: Cell<Option<usize>>,
     /// The article just saved, to open with an empty address.
     saved: RefCell<Option<PathBuf>>,
+    /// When the home and the library were last filled.
+    filled: Cell<Option<Instant>>,
 }
 
 /// The shelf of articles has the same name on the disk in every language.
@@ -285,6 +287,7 @@ impl App {
             downloading: Cell::new(false),
             fetching: Cell::default(),
             saved: RefCell::default(),
+            filled: Cell::default(),
             entries: RefCell::default(),
             reader: RefCell::default(),
         });
@@ -297,7 +300,6 @@ impl App {
         });
         this.window.add_action(&press);
         this.connect();
-        this.refresh();
         this
     }
 
@@ -376,7 +378,8 @@ impl App {
             let Some(app) = weak.upgrade() else { return };
             match &*app.reader.borrow() {
                 Some(reader) => reader.run_clock(),
-                None if window.is_active() => app.refresh(),
+                // The first focus comes right after the home was filled.
+                None if window.is_active() && app.filled.get().is_none_or(|at| at.elapsed() > Duration::from_secs(1)) => app.refresh(),
                 None => {}
             }
         });
@@ -770,7 +773,7 @@ impl App {
     }
 
     /// Reads the folder again and redraws the screens if something changed.
-    fn refresh(self: &Rc<Self>) {
+    pub fn refresh(self: &Rc<Self>) {
         self.redraw(false);
     }
 
@@ -789,6 +792,7 @@ impl App {
             readings: stats::load(&log::file()),
             settings: settings.join(" · "),
         }, again);
+        self.filled.set(Some(Instant::now()));
         let at_home = self.stack.visible_child_name().as_deref() == Some("home") && self.stack.can_focus();
         if at_home {
             self.home.focus();
@@ -1502,7 +1506,8 @@ impl App {
     fn show_poster(self: &Rc<Self>, period: Period) {
         self.period.set(period);
         let readings = stats::load(&log::file());
-        let totals = stats::totals(readings.iter().filter(|r| period.has(r.at)));
+        let span = period.span();
+        let totals = stats::totals(readings.iter().filter(|r| span.contains(&r.at)));
         self.time.widget.set_can_focus(false);
         self.poster.set_visible(true);
         self.picture.set_paintable(gdk::Paintable::NONE);
@@ -1524,7 +1529,7 @@ impl App {
         let highlights = totals.books.iter().flat_map(|book| {
             state.highlights(&book.key).into_iter().filter(|h| h.text.chars().count() < 180).map(|h| (h.at, h.text, book.title.clone()))
         });
-        let last = |all: Vec<(u64, String, String)>| all.into_iter().filter(|(at, ..)| period.has(*at)).max_by_key(|(at, ..)| *at);
+        let last = |all: Vec<(u64, String, String)>| all.into_iter().filter(|(at, ..)| span.contains(at)).max_by_key(|(at, ..)| *at);
         let quote = last(ideas.collect()).or_else(|| last(highlights.collect()));
         let quote = quote.map(|(_, text, title)| (text.split_whitespace().collect::<Vec<_>>().join(" "), title));
         let page = Poster { period, totals, articles, covers, quote };
