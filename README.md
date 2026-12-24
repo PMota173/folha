@@ -72,6 +72,21 @@ Drag over a passage, or press <kbd>v</kbd> to select a sentence. A small menu op
 
 ## Install
 
+### Flatpak
+
+This works on any distribution with [Flatpak](https://flatpak.org/setup/), including Ubuntu 24.04, Linux Mint 22 and Debian 12:
+
+```sh
+curl -LO https://github.com/PMota173/folha/releases/latest/download/folha.flatpak
+flatpak install --user folha.flatpak
+```
+
+The file is small, but the first time Flatpak also downloads the GNOME libraries it needs, several hundred MB, unless another app already brought them.
+
+It is the whole app except for the AI, which can't be reached from inside a Flatpak. It doesn't update by itself: to update, download the new file and install it again. A book you open from the file manager stays on the shelf only until you close folha, so drag it into the window if you want to keep it.
+
+### From the source
+
 You need GTK 4.18 or newer, WebKitGTK 6 and Rust 1.92 or newer. First, the packages of your system:
 
 ```sh
@@ -85,7 +100,7 @@ sudo dnf install git cargo gtk4-devel webkitgtk6.0-devel
 sudo apt install git curl build-essential libgtk-4-dev libwebkitgtk-6.0-dev
 ```
 
-Ubuntu 24.04, Linux Mint 22 and Debian 12 have an older GTK, so folha doesn't build there.
+Ubuntu 24.04, Linux Mint 22 and Debian 12 have an older GTK, so folha doesn't build there. Use the Flatpak.
 
 Then build and install folha:
 
@@ -96,6 +111,8 @@ cd folha
 ```
 
 This installs folha under `~/.local`, for your user only, and adds it to the app launcher. If the terminal doesn't find the `folha` command, add `~/.local/bin` to your `PATH`.
+
+### First steps
 
 Drag `.epub` files into the window, or put them in `~/Books`. Subfolders become sections in the library. You can choose another folder in the settings (<kbd>a</kbd>), and also the one for your Markdown notes.
 

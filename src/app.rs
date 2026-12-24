@@ -1132,6 +1132,7 @@ impl App {
                 let chosen = found.iter().position(|other| *other == tool).unwrap_or(0);
                 lines.push(Line { id: settings::ASSISTANT, name: tr("AI"), control: Control::Options(names, chosen) });
             }
+            None if state::in_flatpak() => opens(settings::ASSISTANT, tr("AI"), tr("not in the Flatpak version").into()),
             None => opens(settings::ASSISTANT, tr("AI"), tr("install Claude Code, Codex or OpenCode to use this").into()),
         }
         self.cover_up(true);
@@ -1541,8 +1542,8 @@ impl App {
         };
         let path = folder.join(name);
         self.poster_hint.set_text(&match page.save_to_png(&path) {
-            Ok(()) => t!("saved in {}", path.display()),
-            Err(_) => t!("I couldn't save it in {}", path.display()),
+            Ok(()) if !state::vanishes(&path) => t!("saved in {}", path.display()),
+            _ => t!("I couldn't save it in {}", path.display()),
         });
     }
 

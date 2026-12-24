@@ -1,0 +1,44 @@
+# tools/flatpak.sh builds this.
+id: io.github.pmota173.folha
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+branch: stable
+command: folha
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # Articles, dictionaries and the free classic.
+  - --share=network
+  - --filesystem=~/Books:create
+  # The review of the month is saved there.
+  - --filesystem=xdg-pictures
+  # The same reading, theme and dictionaries as a folha installed without Flatpak.
+  - --filesystem=~/.local/state/folha:create
+  - --filesystem=xdg-config/folha:create
+  - --filesystem=xdg-data/folha:create
+  - --filesystem=~/.local/state/omarchy/current:ro
+modules:
+  - name: folha
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/folha/cargo
+    build-commands:
+      - cargo build --release --locked --offline
+      - install -Dm755 target/release/folha -t /app/bin
+      - install -Dm644 data/fonts/*.ttf data/fonts/OFL.txt -t /app/share/fonts/folha
+      - install -Dm644 data/io.github.pmota173.folha.svg -t /app/share/icons/hicolor/scalable/apps
+      - install -Dm644 data/io.github.pmota173.folha.desktop -t /app/share/applications
+      - install -Dm644 data/io.github.pmota173.folha.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 LICENSE vendor/Readability-LICENSE.md -t /app/share/licenses/io.github.pmota173.folha
+    sources:
+      - type: dir
+        path: .
+        skip: [target, .git, .claude, .flatpak-builder]
+      - target/flatpak/crates.json

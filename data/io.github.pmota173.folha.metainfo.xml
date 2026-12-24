@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.pmota173.folha</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>folha</name>
+  <summary>Read EPUB books from a shelf on your desktop</summary>
+  <developer id="io.github.pmota173">
+    <name>Pedro Mota</name>
+  </developer>
+  <description>
+    <p>folha is an EPUB reader with the look of an e-ink screen. Your books stand on a shelf, and longer books have thicker spines. Use it with the keyboard or the mouse.</p>
+    <ul>
+      <li>Highlights and notes, which you can send to a folder of Markdown files</li>
+      <li>Your reading time, with a review of each month and year</li>
+      <li>13 themes of two colors, or your own</li>
+      <li>Web articles saved as books</li>
+      <li>Offline dictionaries from English to five languages</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.pmota173.folha.desktop</launchable>
+  <url type="homepage">https://github.com/PMota173/folha</url>
+  <url type="bugtracker">https://github.com/PMota173/folha/issues</url>
+  <url type="vcs-browser">https://github.com/PMota173/folha</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The shelf in six themes</caption>
+      <image>https://raw.githubusercontent.com/PMota173/folha/v0.2.0/docs/themes.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Highlights from several books</caption>
+      <image>https://raw.githubusercontent.com/PMota173/folha/v0.2.0/docs/highlights.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Reading time by day and hour</caption>
+      <image>https://raw.githubusercontent.com/PMota173/folha/v0.2.0/docs/time.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.2.1" date="2026-12-24">
+      <url>https://github.com/PMota173/folha/releases/tag/v0.2.1</url>
+    </release>
+    <release version="0.2.0" date="2026-12-24">
+      <url>https://github.com/PMota173/folha/releases/tag/v0.2.0</url>
+    </release>
+  </releases>
+</component>

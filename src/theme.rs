@@ -71,7 +71,7 @@ pub fn dir() -> PathBuf {
 
 /// The reader's own theme, in the same two lines as Omarchy's.
 pub fn own() -> PathBuf {
-    glib::user_config_dir().join("folha/theme.toml")
+    state::place(".config", glib::user_config_dir()).join("theme.toml")
 }
 
 /// Where the colors of the ones that aren't fixed come from.

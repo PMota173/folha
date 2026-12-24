@@ -57,6 +57,8 @@ tools/shots.sh name 1600x900 - k:Return s:2 k:f s:.5 p:notes
 
 `tools/shots.sh` opens the app in an invisible screen, with a copy of the books and the state, presses keys, clicks and takes pictures into `target/shots/`. The real app isn't touched. Run it without arguments to see the steps; several can run at once. It draws in software, so it can't measure smoothness.
 
+`tools/flatpak.sh` builds the Flatpak. In there, folha reaches only the folders in `io.github.pmota173.folha.yml` and the ones the reader picks in a dialog: writing anywhere else seems to work and is lost, so ask `state::vanishes` first.
+
 `tools/sample_reader.py` makes up a reader in `target/reader`; with `FOLHA_PROFILE=target/reader`, the pictures don't show anyone's real reading. Always use it when a picture will leave the computer.
 
 `wtype -k` ignores capitals: for `J`, use `t:J`.

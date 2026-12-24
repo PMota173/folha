@@ -50,6 +50,7 @@
     ["Explanation", "Explicação", "Explicación"],
     ["Translation", "Tradução", "Traducción"],
     ["Example", "Exemplo", "Ejemplo"],
+    ["not in the Flatpak version", "não tem na versão Flatpak", "no está en la versión Flatpak"],
     ["install Claude Code, Codex or OpenCode to use this", "instale Claude Code, Codex ou OpenCode para usar isto", "instala Claude Code, Codex u OpenCode para usar esto"],
     ["{} took too long to answer", "{} demorou demais para responder", "{} tardó demasiado en responder"],
     ["{} didn't answer; check the connection and its login in the terminal", "{} não respondeu; confira a conexão e o login dele no terminal", "{} no respondió; revisa la conexión y su inicio de sesión en la terminal"],

@@ -1,6 +1,6 @@
 use std::{fs, path::{Path, PathBuf}};
 
-use gtk4::{gio, glib};
+use gtk4::{gio, glib, prelude::*};
 
 use crate::{article, lang::{self, tr}, epub::Epub, state::{self, State}};
 
@@ -25,14 +25,24 @@ pub struct Entry {
     pub error: Option<String>,
 }
 
-/// The reader's choice, or ~/Books.
+/// The reader's choice, or ~/Books. A choice made without Flatpak may be out of its reach.
 pub fn folder() -> PathBuf {
     let state = state::load(&state::file()).unwrap_or_default();
-    state.name("books").map_or_else(|| glib::home_dir().join("Books"), PathBuf::from)
+    let chosen = state.name("books").map(PathBuf::from).filter(|folder| !state::vanishes(folder));
+    chosen.unwrap_or_else(|| glib::home_dir().join("Books"))
 }
 
 /// A path as people write it, with ~ for the home.
 pub fn tilde(path: &Path) -> String {
+    // Flatpak lends the folders chosen in its dialog under another address, that knows the real one.
+    let lent = path.starts_with("/run/user") || path.starts_with("/run/flatpak");
+    let real = || {
+        let name = "xattr::document-portal.host-path";
+        let info = gio::File::for_path(path).query_info(name, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE).ok()?;
+        Some(PathBuf::from(info.attribute_string(name)?.trim_end_matches("\\x00")))
+    };
+    let real = lent.then(real).flatten();
+    let path = real.as_deref().unwrap_or(path);
     match path.strip_prefix(glib::home_dir()) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
         Ok(rest) => format!("~/{}", rest.display()),

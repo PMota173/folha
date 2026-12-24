@@ -1,4 +1,4 @@
-use std::{fs, io, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
+use std::{fs, io, os::unix::fs::MetadataExt, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 
 use gtk4::glib;
 use serde_json::{Value, json};
@@ -7,10 +7,27 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+pub fn in_flatpak() -> bool {
+    Path::new("/.flatpak-info").exists()
+}
+
+/// Whether what is saved there would vanish with the window. Flatpak puts an empty folder in memory in place of the
+/// ones it doesn't lend, and writing to it seems to work.
+pub fn vanishes(path: &Path) -> bool {
+    let device = |path: &Path| fs::metadata(path).ok().map(|about| about.dev());
+    in_flatpak() && path.ancestors().find_map(device) == device(Path::new("/"))
+}
+
+/// folha's folder in one of the home's. Flatpak moves those, but lends folha the usual ones: the reading and the
+/// settings are the same with and without it.
+pub fn place(usual: &str, moved: PathBuf) -> PathBuf {
+    let usual = glib::home_dir().join(usual).join("folha");
+    if in_flatpak() && usual.exists() { usual } else { moved.join("folha") }
+}
+
 pub fn file() -> PathBuf {
-    std::env::var_os("XDG_STATE_HOME")
-        .map_or_else(|| glib::home_dir().join(".local/state"), PathBuf::from)
-        .join("folha/state.json")
+    let moved = std::env::var_os("XDG_STATE_HOME").map_or_else(|| glib::home_dir().join(".local/state"), PathBuf::from);
+    place(".local/state", moved).join("state.json")
 }
 
 /// Where each book was left, by its key.
