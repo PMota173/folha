@@ -533,7 +533,7 @@ impl Panel {
     pub fn show_end(&self, title: &str, author: &str, done: &str, hint: &str) {
         self.show("", "", hint, vec![], 0);
         let page = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical).halign(gtk::Align::Center).valign(gtk::Align::Center).css_classes(["end"]).build();
+            .orientation(gtk::Orientation::Vertical).halign(gtk::Align::Center).valign(gtk::Align::Center).css_classes(["finished"]).build();
         // The ornament that closes a book.
         let mark = Canvas::new(120, 28);
         mark.set_halign(gtk::Align::Center);
