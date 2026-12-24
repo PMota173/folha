@@ -1,61 +1,61 @@
-# Guia para quem mexe no folha
+# Guide for working on folha
 
-Leitor de EPUB em Rust, GTK 4 e WebKitGTK 6. O alvo é o nível dos apps do Omarchy: rápido, bonito e sem sobra. O `README.md` diz o que o app faz; aqui está como trabalhar nele. Fale com o Pedro em português; o código e os comentários são em inglês.
+An EPUB reader in Rust, GTK 4 and WebKitGTK 6. The bar is the level of Omarchy's own apps: fast, beautiful and with nothing to spare. `README.md` says what the app does; this is how to work on it. Talk to Pedro in Portuguese; everything in the repository is in English, except the app's translations.
 
-## Onde fica cada coisa
+## Where things are
 
-| Área | Arquivos |
+| Area | Files |
 | --- | --- |
-| Janela, teclas e troca de telas | `app.rs`, `main.rs`, `window.css` |
-| Home e biblioteca | `home.rs`, `shelf.rs`, `card.rs`, `library.rs` |
-| Leitura | `reader.rs` (GTK), `reader.js` (páginas, seleção, links), `page.css` (o texto) |
-| Listas, buscas e folhas | `panel.rs`, `quotes.rs`, `form.rs`, `confirm.rs` |
-| Tempo de leitura | `log.rs` (grava), `stats.rs` (interpreta), `time.rs`, `poster.rs`, `report.rs` |
-| Desenho | `pen.rs`, `dither.rs`, `ruler.rs`, `theme.rs` |
-| Dados | `epub.rs`, `state.rs`, `settings.rs`, `vault.rs` (Obsidian) |
-| Fora do app | `article.rs` e `article.js` (web), `assistant.rs` (comando `claude`), `dictionary.rs` |
-| Textos | `lang.rs`, `words.rs` |
+| Window, keys and switching screens | `app.rs`, `main.rs`, `window.css` |
+| Home and library | `home.rs`, `shelf.rs`, `card.rs`, `library.rs` |
+| Reading | `reader.rs` (GTK), `reader.js` (pages, selection, links), `page.css` (the text) |
+| Lists, searches and sheets | `panel.rs`, `quotes.rs`, `form.rs`, `confirm.rs` |
+| Reading time | `log.rs` (records), `stats.rs` (interprets), `time.rs`, `poster.rs`, `report.rs` |
+| Drawing | `pen.rs`, `dither.rs`, `ruler.rs`, `theme.rs` |
+| Data | `epub.rs`, `state.rs`, `settings.rs`, `vault.rs` (Obsidian) |
+| Outside the app | `article.rs` and `article.js` (web), `assistant.rs` (the `claude` command), `dictionary.rs` |
+| Texts | `lang.rs`, `words.rs` |
 
-## Frentes de trabalho
+## Lines of work
 
-Várias pessoas ou agentes podem trabalhar juntos: cada um na própria worktree, com commits pequenos. Só o Pedro decide o que entra na `master`.
+Several people or agents can work together: each in their own worktree, with small commits. Only Pedro decides what goes into `master`.
 
-- **Interface e usabilidade:** `*.css`, `panel.rs`, `home.rs`, `shelf.rs`, `card.rs`, `quotes.rs`, `time.rs`, `poster.rs` e as teclas de `reader.rs`.
-- **Segurança:** o que vem de fora é hostil. Comece por `epub.rs` (zip e XML), o esquema `folha://` e `reader.js` (o livro não pode rodar script nem alcançar a rede), `article.rs` (links e `curl`), `assistant.rs` (o que vai na linha de comando) e `vault.rs` (caminhos dentro do cofre).
-- **Desempenho:** `library.rs` e `epub.rs` (abrir muitos livros), `reader.js` (`measure`, `findOffset` e `left_from` andam pelo capítulo inteiro), `shelf.rs` e `dither.rs` (capas).
+- **Interface and usability:** `*.css`, `panel.rs`, `home.rs`, `shelf.rs`, `card.rs`, `quotes.rs`, `time.rs`, `poster.rs` and the keys in `reader.rs`.
+- **Security:** whatever comes from outside is hostile. Start with `epub.rs` (zip and XML), the `folha://` scheme and `reader.js` (a book must not run scripts or reach the network), `article.rs` (links and `curl`), `assistant.rs` (what goes on the command line) and `vault.rs` (paths inside the vault).
+- **Performance:** `library.rs` and `epub.rs` (opening many books), `reader.js` (`measure`, `findOffset` and `left_from` walk the whole chapter), `shelf.rs` and `dither.rs` (covers).
 
-`app.rs`, `reader.rs`, `reader.js` e `words.rs` são de todos: mude só o trecho necessário e não reformate o resto. Quem mexe em segurança ou desempenho não muda a aparência; se precisar, mostre antes e depois em imagem.
+`app.rs`, `reader.rs`, `reader.js` and `words.rs` belong to everyone: change only the part you need and don't reformat the rest. Security and performance work doesn't change how things look; if it has to, show before and after in pictures.
 
-## Regras do desenho
+## Design rules
 
-- Uma tinta sobre um papel, as duas cores do tema. No lugar de cinza, pontilhado (`Pen`) ou opacidade no texto secundário.
-- Na interface, `"Courier Prime", monospace`. No computador do Pedro o fontconfig troca isso pela JetBrains Mono, e ele escolheu assim: não tire o `monospace`. No livro, a fonte escolhida.
-- O foco é um bloco invertido. A opção escolhida aparece `[assim]`.
-- O que não tem volta pergunta antes, com `confirm.rs`: mostra o que se perde, o botão diz a ação e o foco começa no seguro. O que a mesma tecla desfaz, como o marcador, não pergunta.
-- Os rodapés mostram só teclas que funcionam ali (`hint` põe a tecla em negrito). Toda tecla de leitura aparece em `?`.
-- A régua é o livro em escala, e o pontilhado de sumário liga o nome ao número.
-- Tudo funciona pelo teclado, em meia tela e em quarto de tela, em tema claro e escuro.
-- Nada trava a interface: trabalho pesado vai em `gio::spawn_blocking`, como em `shelf::load_cover`.
+- One ink on one paper, the theme's two colors. Instead of gray, dots (`Pen`), or opacity on secondary text.
+- In the interface, `"Courier Prime", monospace`. On Pedro's computer fontconfig replaces it with JetBrains Mono, and that was his choice: don't remove the `monospace`. In the book, the chosen font.
+- Focus is an inverted block. The chosen option appears `[like this]`.
+- What can't be undone asks first, with `confirm.rs`: it shows what would be lost, the button names the action and the focus starts on the safe one. What the same key undoes, like a bookmark, doesn't ask.
+- Footers show only keys that work there (`hint` makes the key bold). Every reading key appears in `?`.
+- The ruler is the book to scale, and a table of contents' dots tie the name to the number.
+- Everything works from the keyboard, in half and quarter tiles, in light and dark themes.
+- Nothing blocks the interface: heavy work goes in `gio::spawn_blocking`, as in `shelf::load_cover`.
 
-## Regras do código
+## Code rules
 
-- A menor mudança que resolve. Sem dependência nova para poucas linhas.
-- Comentário curto, só com o porquê. Limite conhecido: `shortcut: <limite>, <quando trocar>`.
-- Todo texto visível passa por `tr` ou `t!` e ganha uma linha `[en, pt, es]` em `words.rs`. Um arquivo novo que use `tr` entra em `SOURCES`, em `lang.rs`. Os testes cobram os dois.
-- Posição no livro é o deslocamento no texto do capítulo, nunca o número da página. Não mude como `units()` conta: marcadores e destaques salvos dependem disso.
-- `state.json` e `reading.jsonl` são a leitura do Pedro. Um formato novo precisa abrir o antigo.
-- O GTK não aceita mudar tamanho durante a alocação: use `connect_resized` com `glib::idle_add_local_once`.
+- The smallest change that solves it. No new dependency for a few lines.
+- Short comments, only the why. A known limit: `shortcut: <limit>, <when to change it>`.
+- Every visible text goes through `tr` or `t!` and gets an `[en, pt, es]` row in `words.rs`. A new file that uses `tr` goes in `SOURCES`, in `lang.rs`. The tests enforce both.
+- A position in a book is the offset in the chapter's text, never the page number. Don't change how `units()` counts: saved bookmarks and highlights depend on it.
+- `state.json` and `reading.jsonl` are the user's reading. A new format has to open the old one.
+- GTK doesn't accept size changes during allocation: use `connect_resized` with `glib::idle_add_local_once`.
 
-## Conferir
+## Checking
 
 ```
 cargo test
-cargo clippy          # já existem 10 erros antigos; não acrescente
-tools/telas.sh nome 1600x900 - k:Return s:2 k:f s:.5 p:notas
+cargo clippy          # 10 old errors are already there; don't add any
+tools/shots.sh name 1600x900 - k:Return s:2 k:f s:.5 p:notes
 ```
 
-`tools/telas.sh` abre o app numa tela invisível, com uma cópia dos livros e do estado, aperta teclas, clica e fotografa em `target/telas/`. O app de verdade não é tocado. Rode sem argumentos para ver os passos; várias execuções podem ir juntas. Ele desenha por software, então não serve para medir fluidez.
+`tools/shots.sh` opens the app in an invisible screen, with a copy of the books and the state, presses keys, clicks and takes pictures into `target/shots/`. The real app isn't touched. Run it without arguments to see the steps; several can run at once. It draws in software, so it can't measure smoothness.
 
-`tools/perfil.py` cria um leitor inventado em `target/perfil`; com `FOLHA_PROFILE=target/perfil`, as fotos não mostram a leitura do Pedro. Use sempre que a imagem for sair do computador.
+`tools/sample_reader.py` makes up a reader in `target/reader`; with `FOLHA_PROFILE=target/reader`, the pictures don't show anyone's real reading. Always use it when a picture will leave the computer.
 
-O `wtype -k` ignora maiúsculas: para `J`, use `t:J`.
+`wtype -k` ignores capitals: for `J`, use `t:J`.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Clicks at X Y in the Wayland session of WAYLAND_DISPLAY, through a virtual pointer. Used by telas.sh."""
+"""Clicks at X Y in the Wayland session of WAYLAND_DISPLAY, through a virtual pointer. Used by shots.sh."""
 import os, socket, struct, sys, time
 
 x, y, width, height = map(int, sys.argv[1:5])

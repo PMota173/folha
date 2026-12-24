@@ -1,29 +1,31 @@
 # folha
 
-Leitor de EPUB para Linux: simples, em um tom só, com as cores do tema do Omarchy.
+An EPUB reader for Linux: simple, in a single tone, with the colors of your Omarchy theme.
 
-- **Idioma:** começa em inglês; português e espanhol ficam nos ajustes (`a`). Os textos estão em `src/words.rs`.
-- **Instalar:** `./install.sh` (precisa de Rust, GTK 4.18+ e WebKitGTK 6)
-- **Livros:** coloque os `.epub` em `~/Books`. Cada subpasta vira uma estante.
-- **Artigos:** na tela inicial, `n` guarda o artigo de um link na estante `Artigos` (precisa do `curl`).
-- **Tela inicial:** a estante. A grossura do livro é o tamanho dele e a fita desce até onde você leu; em contorno, o que está na trilha e ainda falta. Embaixo, as gavetas: `/` biblioteca, `d` destaques, `s` tempo, `n` artigo e `a` ajustes.
-- **Biblioteca:** `/` lista tudo por estante e filtra enquanto você digita; numa janela larga, a ficha ao lado mostra a capa, a régua dos capítulos, o tempo e os destaques do livro.
-- **Sumário:** `t` durante a leitura mostra cada capítulo com um quadrado por página; `l` abre as seções.
-- **Andar no livro:** `J` e `K` mudam de capítulo, `0` a `9` vão a um décimo do livro e `backspace` desfaz o salto. Um clique na margem vira a página.
-- **Notas:** clicar no número de uma nota a abre embaixo, sem sair da página; `f` lista as notas e os links da página.
-- **Ajustes:** `a` muda a letra e as margens com uma amostra da página à vista. Em janela larga, dá para ler em duas páginas lado a lado.
-- **Teclas:** `?` durante a leitura mostra todas.
-- **Resumo:** no fim de um capítulo lido, três frases suas (ideia, trade-off e onde já viu isso). `r` abre a qualquer hora.
-- **Obsidian:** resumos e destaques vão para a nota do livro em `Leituras/` do cofre aberto por último; artigos, para "Lidos" em `Trilha.md`. O que já estava escrito não muda.
-- **Tempo:** `s` mostra quando você leu, o ritmo e em quais livros; ali, `r` abre a retrospectiva do mês ou do ano, e `g` guarda a imagem.
-- **Dicionário:** `w`, ou dois cliques numa palavra. Inglês–português, sem internet.
-- **Claude:** depois de `v`, `e` explica, `t` traduz e `c` dá um exemplo. Usa o comando `claude`, com a sua conta.
-- **Destaques:** `v` escolhe um trecho, `enter` destaca, `n` destaca com nota. Em `d`, cada trecho aparece com a nota na margem e o lugar dele no livro; `y` copia os do livro em Markdown.
+- **Language:** it starts in English; Portuguese and Spanish are in the settings (`a`). The texts are in `src/words.rs`.
+- **Install:** `./install.sh` (needs Rust, GTK 4.18+ and WebKitGTK 6)
+- **Books:** put your `.epub` files in `~/Books`. Each subfolder becomes a shelf.
+- **Articles:** on the home screen, `n` saves the article behind a link to the `Artigos` shelf (needs `curl`).
+- **Home:** the shelf. A book is as thick as it is long, and its ribbon hangs down to where you stopped; books in outline are the ones on your reading path that you don't have yet. Below are the drawers: `/` library, `d` highlights, `s` time, `n` article and `a` settings.
+- **Library:** `/` lists everything by shelf and filters as you type; in a wide window, the card beside it shows the book's cover, chapter ruler, time and highlights.
+- **Contents:** `t` while reading shows every chapter with one square per page; `l` opens its sections.
+- **Moving around:** `J` and `K` change chapter, `0` to `9` go to a tenth of the book and `backspace` undoes the jump. A click in the margin turns the page.
+- **Notes:** clicking a note's number opens it below, without leaving the page; `f` lists the notes and links on the page.
+- **Settings:** `a` changes the type and the margins with a sample of the page in sight. A wide window can show two pages side by side.
+- **Figures:** drawn in the theme's ink; the settings bring the original colors back.
+- **Clean page:** `z` hides the ruler and the footer.
+- **Keys:** `?` while reading shows them all.
+- **Summary:** at the end of a chapter you read, three sentences of your own (idea, trade-off and where you have seen it before). `r` opens it at any time.
+- **Obsidian:** summaries and highlights go to the book's note in `Leituras/`, in the vault you opened last; articles go under "Lidos" in `Trilha.md`. What was already written stays as it was.
+- **Time:** `s` shows when you read, your pace and which books it went to; there, `r` opens the review of the month or year, and `g` saves it as a picture.
+- **Dictionary:** `w`, or a double click on a word. English to Portuguese, offline.
+- **Claude:** after `v`, `e` explains, `t` translates and `c` gives an example. It uses the `claude` command, with your account.
+- **Highlights:** `v` picks a passage, `enter` highlights it, `n` highlights it with a note. In `d`, each passage appears with its note in the margin and its place in the book; `y` copies the book's highlights as Markdown.
 
-Posições, marcadores, destaques e ajustes ficam em `~/.local/state/folha/state.json`. É o arquivo para copiar no backup.
+Positions, bookmarks, highlights and settings are in `~/.local/state/folha/state.json`. That is the file to back up.
 
-O tempo em cada página fica em `reading.jsonl`, na mesma pasta. Nada disso sai do computador. Só o trecho que você manda ao Claude sai, com um pouco do texto em volta e o título do livro.
+The time spent on each page is in `reading.jsonl`, in the same folder. None of this leaves the computer. Only a passage you send to Claude does, with some of the text around it and the book's title.
 
-A extração dos artigos usa o [Readability](https://github.com/mozilla/readability), da Mozilla (Apache 2.0). O dicionário junta o FreeDict e o Wikcionário; veja `data/dicionario/LEIAME.md`.
+Articles are extracted with Mozilla's [Readability](https://github.com/mozilla/readability) (Apache 2.0). The dictionary joins FreeDict and Wiktionary; see `data/dictionary/README.md`.
 
-Para mexer no código, veja `AGENTS.md`.
+To work on the code, see `AGENTS.md`.

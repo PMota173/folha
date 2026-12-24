@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Makes a home with ~/Books and an invented reader for telas.sh, so that pictures show nothing personal.
+"""Makes a home with ~/Books and an invented reader for shots.sh, so that pictures show nothing personal.
 
-  tools/perfil.py && FOLHA_PROFILE=target/perfil tools/telas.sh ...
+  tools/sample_reader.py && FOLHA_PROFILE=target/reader tools/shots.sh ...
 """
 import json, pathlib, random, re, shutil, time, zipfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
-home = root / "target/perfil"
+home = root / "target/reader"
 shutil.rmtree(home, ignore_errors=True)
 shutil.copytree(pathlib.Path.home() / "Books", home / "Books")
 folder = home / ".local/state/folha"

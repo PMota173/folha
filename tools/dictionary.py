@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Builds data/dicionario/en-pt.zip from FreeDict and the Portuguese Wiktionary.
+"""Builds data/dictionary/en-pt.zip from FreeDict and the Portuguese Wiktionary.
 
-Usage: dicionario.py eng-por.tei pt-extract.jsonl.gz out.zip
+Usage: dictionary.py eng-por.tei pt-extract.jsonl.gz out.zip
 One line per word: word, tab, meanings separated by " | ". A line "word<tab>=lemma" points to another word.
 """
 import gzip, json, re, sys, zipfile
@@ -79,4 +79,4 @@ info = zipfile.ZipInfo("en-pt.tsv", (2026, 1, 1, 0, 0, 0))
 info.compress_type = zipfile.ZIP_DEFLATED
 with zipfile.ZipFile(out, "w") as archive:
     archive.writestr(info, "\n".join(sorted(lines)) + "\n", compresslevel=9)
-print(len(words), "palavras,", len(lines) - len(words), "formas")
+print(len(words), "words,", len(lines) - len(words), "forms")

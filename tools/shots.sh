@@ -1,20 +1,20 @@
 #!/bin/bash
 # Drives folha in a hidden screen and takes pictures, to see a change without touching the real app.
 #
-#   tools/telas.sh NAME WIDTHxHEIGHT THEME step...
+#   tools/shots.sh NAME WIDTHxHEIGHT THEME step...
 #
 # THEME is one of Omarchy's, or - for the current one. Steps, in order:
 #   k:KEY press    t:TEXT type (capitals too: t:J)    c:X,Y click    s:SECONDS wait    p:LABEL picture    x:COMMAND run in the test home
 #
-#   tools/telas.sh nota 1600x900 - k:Return s:2 k:f s:.5 p:notas
+#   tools/shots.sh note 1600x900 - k:Return s:2 k:f s:.5 p:notes
 #
-# Pictures go to target/telas/NAME-LABEL.png. Each run has its own HOME, D-Bus and Wayland, with a copy
+# Pictures go to target/shots/NAME-LABEL.png. Each run has its own HOME, D-Bus and Wayland, with a copy
 # of ~/Books and of the reading state, or of the home in FOLHA_PROFILE. Several can run at once.
 # Needs sway, grim and wtype. BIN chooses another binary.
 set -u
 [ $# -ge 3 ] || { sed -n '2,15p' "$0"; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
-export NAME=$1 SHOTS=$root/target/telas BIN=${BIN:-$root/target/debug/folha}
+export NAME=$1 SHOTS=$root/target/shots BIN=${BIN:-$root/target/debug/folha}
 export ROOT=$root SIZE=$2; theme=$3; shift 3
 # Sockets need a short path.
 RUN=$(mktemp -d /tmp/folha-XXXXXX); export RUN
@@ -54,7 +54,7 @@ for step in "$@"; do
   case $step in
     k:*) wtype -s 60 -k "$v" -s 40; sleep .1;;
     t:*) wtype -s 60 "$v" -s 40; sleep .3;;
-    c:*) python3 "$ROOT/tools/clique.py" ${v/,/ } ${SIZE/x/ }; sleep .2;;
+    c:*) python3 "$ROOT/tools/click.py" ${v/,/ } ${SIZE/x/ }; sleep .2;;
     s:*) sleep "$v";;
     p:*) grim "$SHOTS/$NAME-$v.png" && echo "$SHOTS/$NAME-$v.png" >&3;;
     x:*) bash -c "$v";;

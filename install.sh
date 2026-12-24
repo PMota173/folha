@@ -12,4 +12,4 @@ for font in data/fonts/*.ttf; do
 done
 install -Dm644 data/fonts/OFL.txt "$share/fonts/folha/OFL.txt"
 fc-cache "$share/fonts/folha"
-echo "pronto: abra \"folha\" pelo menu de aplicativos"
+echo "done: open \"folha\" from the app launcher"

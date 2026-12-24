@@ -3,7 +3,7 @@ use std::{collections::HashMap, io::{Cursor, Read}, sync::LazyLock};
 /// One line per word: the word, a tab, and its meanings or `=` and the word it is a form of.
 static WORDS: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
     let mut text = String::new();
-    let archive = zip::ZipArchive::new(Cursor::new(include_bytes!("../data/dicionario/en-pt.zip")));
+    let archive = zip::ZipArchive::new(Cursor::new(include_bytes!("../data/dictionary/en-pt.zip")));
     archive.expect("built in").by_index(0).expect("built in").read_to_string(&mut text).expect("built in");
     text.leak().lines().filter_map(|line| line.split_once('\t')).collect()
 });
