@@ -125,7 +125,7 @@ Every screen shows its keys at the bottom, and you can click them too. While rea
 
 If you are used to vim, set "Move with" to vim in the settings. Then <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> work as arrows, and the screens show them instead.
 
-With the mouse, click the margins to turn the page, the ruler at the bottom to jump through the book, a footnote number to open the note, or double-click a word to look it up.
+With the mouse, click the margins to turn the page, a footnote number to open the note, or double-click a word to look it up.
 
 ## Your data
 

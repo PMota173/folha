@@ -156,7 +156,6 @@ impl Reader {
         let percent = Rc::new(Cell::new(0.0));
         let (blocks, at) = (ruler::blocks(&book.borrow(), &parts), percent.clone());
         ruler.set_draw(move |pen, width, _| ruler::draw(pen, 24.0, width - 48.0, 12.0, &blocks, at.get(), false));
-        ruler.set_cursor_from_name(Some("pointer"));
         let bar = foot("bar");
         bar.set_hexpand(true);
         let place = label("", "title");
@@ -256,14 +255,6 @@ impl Reader {
         reader.layout.connect_can_focus_notify(move |_| {
             weak.upgrade().inspect(|reader| reader.run_clock());
         });
-        let click = gtk::GestureClick::new();
-        let weak = Rc::downgrade(&reader);
-        click.connect_released(move |_, _, x, _| {
-            let Some(reader) = weak.upgrade() else { return };
-            let width = f64::from(reader.ruler.width()) - 48.0;
-            reader.jump_to(((x - 24.0) / width.max(1.0)).clamp(0.0, 1.0));
-        });
-        reader.ruler.add_controller(click);
         let weak = Rc::downgrade(&reader);
         reader.ruler.connect_resized(move |_, _| {
             let weak = weak.clone();
@@ -1117,7 +1108,6 @@ impl Reader {
         self.ruler.set_opacity(opacity);
         self.footer.set_opacity(opacity);
         // Out of sight, a click there does nothing.
-        self.ruler.set_can_target(shown);
         self.footer.set_can_target(shown);
         // The place can't be clicked.
         let keys = bar || self.choosing.get();
