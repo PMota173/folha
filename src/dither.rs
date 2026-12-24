@@ -29,7 +29,8 @@ fn size(data: &[u8]) -> Option<(u32, u32)> {
             (0xff, 0xc0..=0xcf) if !matches!(data[at + 1], 0xc4 | 0xc8 | 0xcc) => return Some((number(at + 7, 2)?, number(at + 5, 2)?)),
             (0xff, 0x01 | 0xd0..=0xd8) => at += 2,
             (0xff, _) => at += 2 + number(at + 2, 2)? as usize,
-            _ => return None,
+            // Stray bytes between two parts.
+            _ => at += 1,
         }
     }
 }
@@ -107,8 +108,10 @@ mod tests {
         let cover = open(png(600, 900), 100, 300).unwrap();
         assert_eq!((cover.width(), cover.height()), (100, 150));
         assert!(open(b"not an image".to_vec(), -1, 300).is_none());
-        // Its header alone, with 30000 on each side.
-        assert!(open(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x75\x30\0\0\x75\x30\x08\0\0\0\0".to_vec(), -1, 300).is_none());
+        // The same pixels under a header that asks for 30000 on each side.
+        let vast = b"GIF89a\x30\x75\x30\x75\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0;".to_vec();
+        assert_eq!(size(&vast), Some((30000, 30000)));
+        assert!(open(vast, -1, 300).is_none());
     }
 
     #[test]
@@ -122,6 +125,7 @@ mod tests {
         // Cut short or going round in circles.
         assert_eq!(size(b"\xff\xd8\xff\xe0\0\0"), None);
         assert_eq!(size(b"\xff\xd8"), None);
+        assert_eq!(size(b"\xff\xd8\0\0\xff\xc0\0\x0b\x08\0\xc8\x01\x2c"), Some((300, 200)));
     }
 
     #[test]

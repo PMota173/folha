@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fs::File, io::Read, path::Path};
+use std::{collections::{HashMap, HashSet}, fs::File, io::Read, path::Path};
 
 use gtk4::glib;
 use roxmltree::{Document, ParsingOptions};
@@ -12,6 +12,11 @@ type Result<T> = std::result::Result<T, String>;
 const MAX_ENTRY: u64 = 256 * 1024 * 1024;
 /// The same for the files folha reads itself. The biggest real ones have some 2 MB.
 const MAX_TEXT: u64 = 16 * 1024 * 1024;
+/// And for the files listed in a book, the length of their paths and of the names it gives, which are copied many times.
+const MAX_FILES: usize = 20_000;
+const MAX_PATH: usize = 1000;
+const MAX_NAME: usize = 1000;
+const MAX_HEADINGS: usize = 10_000;
 
 /// A line of the table of contents.
 pub struct Heading {
@@ -73,12 +78,30 @@ pub struct Epub {
     pub sizes: Vec<u64>,
 }
 
-/// A few kilobytes of these can take gigabytes, or minutes, once read: entities that repeat each other, namespaces inside
-/// namespaces, which are copied to every level, and thousands of attributes in a tag, compared in pairs.
+/// A few kilobytes of these can take gigabytes, or minutes, once read: entities that repeat each other, many namespaces,
+/// which are copied to every tag inside, and thousands of attributes in a tag, compared in pairs.
 fn swells(xml: &str) -> bool {
+    let mut prefixes = HashSet::new();
+    let crowded = |piece: &str| {
+        let mut quote = None;
+        let mut attributes = 0;
+        for byte in piece.bytes() {
+            match (quote, byte) {
+                (None, b'>') => break,
+                (None, b'=') => attributes += 1,
+                (None, b'"' | b'\'') => quote = Some(byte),
+                (Some(open), _) if open == byte => quote = None,
+                _ => {}
+            }
+        }
+        attributes > 1000
+    };
     xml.contains("<!ENTITY")
-        || xml.matches("xmlns").nth(4096).is_some()
-        || xml.split('<').any(|piece| piece.matches('=').nth(1000).is_some())
+        || xml.split("xmlns").skip(1).any(|rest| {
+            prefixes.insert(rest.split(|c: char| c == '=' || c.is_whitespace()).next());
+            prefixes.len() > 64
+        })
+        || xml.split('<').any(crowded)
 }
 
 fn parse(xml: &str) -> std::result::Result<Document<'_>, roxmltree::Error> {
@@ -131,6 +154,7 @@ impl Epub {
             .descendants()
             .find(|n| n.tag_name().name() == "rootfile")
             .and_then(|n| n.attribute("full-path"))
+            .filter(|path| path.len() <= MAX_PATH)
             .ok_or(tr("container.xml doesn't point to the book"))?;
 
         let opf = book.text(opf_path)?;
@@ -139,7 +163,7 @@ impl Epub {
             opf.descendants()
                 .find(|n| n.tag_name().name() == name)
                 .and_then(|n| n.text())
-                .map(|t| t.trim().to_owned())
+                .map(|t| t.trim().chars().take(MAX_NAME).collect::<String>())
                 .filter(|t| !t.is_empty())
         };
         let file_name = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -155,9 +179,16 @@ impl Epub {
             .find(|n| n.tag_name().name() == "meta" && n.attribute("name") == Some("cover"))
             .and_then(|n| n.attribute("content"));
         let mut by_id = HashMap::new();
+        let many = |name: &str| opf.descendants().filter(|n| n.tag_name().name() == name).nth(MAX_FILES).is_some();
+        if many("item") || many("itemref") {
+            return Err(t!("{} is too big", opf_path));
+        }
         for item in opf.descendants().filter(|n| n.tag_name().name() == "item") {
             let Some(href) = item.attribute("href") else { continue };
             let full = resolve(opf_path, href);
+            if full.len() > MAX_PATH {
+                continue;
+            }
             let has = |property: &str| {
                 item.attribute("properties").is_some_and(|p| p.split_whitespace().any(|p| p == property))
             };
@@ -194,12 +225,21 @@ impl Epub {
 
     /// encryption.xml alone isn't DRM: books also list obfuscated fonts there.
     fn has_drm(&mut self) -> bool {
-        let Ok(xml) = self.text("META-INF/encryption.xml") else { return false };
-        let Ok(doc) = parse(&xml) else { return false };
+        const LIST: &str = "META-INF/encryption.xml";
+        if self.zip.by_name(LIST).is_err() {
+            return false;
+        }
+        // One too big to read is not a list of fonts.
+        let Ok(xml) = self.text(LIST) else { return true };
+        let doc = match parse(&xml) {
+            Ok(doc) => doc,
+            Err(e) => return matches!(e, roxmltree::Error::NodesLimitReached),
+        };
+        let spine: HashSet<&String> = self.spine.iter().collect();
         doc.descendants()
             .filter(|n| n.tag_name().name() == "CipherReference")
             .filter_map(|n| n.attribute("URI"))
-            .any(|uri| self.spine.contains(&unescape(uri)))
+            .any(|uri| spine.contains(&unescape(uri)))
     }
 
     fn bytes(&mut self, path: &str, most: u64) -> Result<Vec<u8>> {
@@ -276,13 +316,19 @@ impl Epub {
 fn headings(path: &str, xml: &str, spine: &[String]) -> Vec<Heading> {
     let Ok(doc) = parse(xml) else { return vec![] };
     let named = |name: &'static str| move |n: &roxmltree::Node| n.tag_name().name() == name;
+    let mut chapters = HashMap::new();
+    for (i, path) in spine.iter().enumerate() {
+        chapters.entry(path.as_str()).or_insert(i);
+    }
+    // Links inside links would each take all the text, and count all the levels above.
+    const NEAR: usize = 1000;
     let words = |node: roxmltree::Node| {
-        let text: String = node.descendants().filter(|n| n.is_text()).filter_map(|n| n.text()).collect();
+        let text: String = node.descendants().take(NEAR).filter(|n| n.is_text()).filter_map(|n| n.text()).flat_map(str::chars).take(5 * MAX_NAME).collect();
         text.split_whitespace().collect::<Vec<_>>().join(" ")
     };
     let heading = |title: String, href: &str, depth: usize| {
         let file = resolve(path, href);
-        let chapter = spine.iter().position(|p| *p == file)?;
+        let chapter = *chapters.get(file.as_str())?;
         let id = unescape(href.split_once('#').map_or("", |(_, id)| id));
         Some(Heading { title, depth, chapter, id }).filter(|h| !h.title.is_empty())
     };
@@ -296,9 +342,10 @@ fn headings(path: &str, xml: &str, spine: &[String]) -> Vec<Heading> {
             .descendants()
             .filter(named("a"))
             .filter_map(|a| {
-                let depth = a.ancestors().take_while(|n| *n != nav).filter(named("ol")).count();
+                let depth = a.ancestors().take(NEAR).take_while(|n| *n != nav).filter(named("ol")).count();
                 heading(words(a), a.attribute("href")?, depth.saturating_sub(1))
             })
+            .take(MAX_HEADINGS)
             .collect();
     }
     doc.descendants()
@@ -306,8 +353,9 @@ fn headings(path: &str, xml: &str, spine: &[String]) -> Vec<Heading> {
         .filter_map(|point| {
             let label = point.children().find(named("navLabel"))?;
             let href = point.children().find(named("content"))?.attribute("src")?;
-            heading(words(label), href, point.ancestors().skip(1).filter(named("navPoint")).count())
+            heading(words(label), href, point.ancestors().skip(1).take(NEAR).filter(named("navPoint")).count())
         })
+        .take(MAX_HEADINGS)
         .collect()
 }
 
@@ -316,8 +364,8 @@ fn well_formed(xhtml: &str) -> bool {
         Ok(_) => true,
         // WebKit knows entities like &nbsp; when the page declares the XHTML DTD.
         Err(roxmltree::Error::UnknownEntityReference(..)) => xhtml.contains("//DTD XHTML"),
-        // Too much for folha to check, but WebKit reads it in its own process and with its own limits.
-        Err(roxmltree::Error::NodesLimitReached) => true,
+        // Too much to check here. As HTML it never ends in an error page, but would lose the entities.
+        Err(roxmltree::Error::NodesLimitReached) => xhtml.contains("<!ENTITY"),
         Err(_) => false,
     }
 }
@@ -354,25 +402,53 @@ pub mod tests {
         </manifest><spine><itemref idref="a"/><itemref idref="gone"/><itemref idref="b"/></spine></package>"#,
     );
 
+    /// A book that opens, with this in its list of files and in its order.
+    fn listing(items: &str, order: &str) -> String {
+        format!(r#"<package><manifest><item id="a" href="a.xhtml"/>{items}</manifest><spine><itemref idref="a"/>{order}</spine></package>"#)
+    }
+
+    fn open(name: &str, opf: &str, more: &[(&str, &str)]) -> Result<Epub> {
+        let path = write_book(name, &[&[CONTAINER, ("OPS/book.opf", opf), ("OPS/a.xhtml", "<p>a</p>")], more].concat());
+        let book = Epub::open(&path);
+        std::fs::remove_file(path).unwrap();
+        book
+    }
+
     #[test]
     fn refuses_files_that_swell() {
-        let nested = |n: usize| (0..n).map(|i| format!(r#"<a xmlns:p{i}="u">"#)).collect::<String>() + &"</a>".repeat(n);
-        let bombs = [
-            format!("<package>{}</package>", "<b/>".repeat(300_000)),
-            format!("<package>{}</package>", " ".repeat(MAX_TEXT as usize)),
-            nested(20_000),
-            format!("<package {}/>", (0..60_000).map(|i| format!(r#"a{i}="" "#)).collect::<String>()),
-            format!(r#"<!DOCTYPE p [<!ENTITY a "{}"><!ENTITY b "{}">]><package>&b;</package>"#, "A".repeat(100_000), "&a;".repeat(200)),
-        ];
-        for (i, bomb) in bombs.iter().enumerate() {
-            let path = write_book(&format!("bomb{i}"), &[CONTAINER, ("OPS/book.opf", bomb)]);
-            let start = std::time::Instant::now();
-            assert!(Epub::open(&path).is_err());
-            assert!(start.elapsed().as_secs() < 5, "bomb {i} took {:?}", start.elapsed());
-            std::fs::remove_file(path).unwrap();
-        }
-        // As a chapter, it is WebKit's to read.
-        assert!(well_formed(&bombs[4]));
+        let limited = |xml: &str| matches!(parse(xml), Err(roxmltree::Error::NodesLimitReached));
+        assert!(limited(&format!("<a>{}</a>", "<b/>".repeat(200_000))));
+        assert!(limited(&((0..100).map(|i| format!(r#"<a xmlns:p{i}="u">"#)).collect::<String>() + &"</a>".repeat(100))));
+        assert!(limited(&format!("<a {}/>", (0..2000).map(|i| format!(r#"a{i}=">" "#)).collect::<String>())));
+        let entity = r#"<!DOCTYPE p [<!ENTITY a "aaa">]><p>&a;</p>"#;
+        assert!(limited(entity) && well_formed(entity));
+
+        // What honest books have: the same namespace again and again, and signs in the text.
+        assert!(!limited(&format!("<p>{}</p>", r#"<m:math xmlns:m="u"/>"#.repeat(10_000))));
+        let page = format!("<body><pre>{}</pre><br></body>", "=".repeat(5000));
+        assert!(!limited(&page) && !well_formed(&page));
+    }
+
+    #[test]
+    fn refuses_books_that_fill_the_memory() {
+        let why = |book: Result<Epub>| book.err().unwrap();
+        assert!(open("plain", &listing("", ""), &[]).is_ok());
+        let padded = listing("", "") + &" ".repeat(MAX_TEXT as usize);
+        assert_eq!(why(open("padded", &padded, &[])), "OPS/book.opf is too big");
+        assert_eq!(why(open("order", &listing("", &r#"<itemref idref="a"/>"#.repeat(MAX_FILES)), &[])), "OPS/book.opf is too big");
+        let long = "l".repeat(MAX_PATH);
+        let book = open("long", &listing(&format!(r#"<item id="b" href="{long}"/>"#), r#"<itemref idref="b"/>"#), &[(&format!("OPS/{long}"), "b")]);
+        assert_eq!(book.unwrap().spine, ["OPS/a.xhtml"]);
+        // A list of what is encrypted that can't be read.
+        assert!(why(open("locked", &listing("", ""), &[("META-INF/encryption.xml", &format!("<a>{}</a>", "<b/>".repeat(200_000)))])).contains("DRM"));
+    }
+
+    #[test]
+    fn keeps_titles_inside_titles_short() {
+        let nav = format!("<nav>{}{}{}</nav>", r#"<a href="a.xhtml">"#.repeat(500), "word ".repeat(100_000), "</a>".repeat(500));
+        let headings = headings("nav.xhtml", &nav, &["a.xhtml".into()]);
+        assert_eq!(headings.len(), 500);
+        assert!(headings.iter().all(|heading| (1..=5 * MAX_NAME).contains(&heading.title.len())));
     }
 
     #[test]

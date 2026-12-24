@@ -3,7 +3,7 @@
 ## Unreleased
 
 - While you choose a passage with the keys, what you can do with it is in the bar below. The menu that covered the next lines now shows only for the mouse.
-- Security: a small book made to swell when it is read, or with a gigantic cover, could take all the memory and close folha every time it started. Now such a book shows as an error, and such a cover is left out. Covers in SVG are left out too.
+- Security: a small book made to swell when it is read, or with a gigantic cover, could take all the memory and close folha every time it started. Now such a book shows as an error, and such a cover is left out. Only covers in PNG, JPEG, GIF or WebP are shown.
 - Security: a page could leave files in your downloads folder while you saved it as an article.
 - Security: a book could connect to a server when you opened it, which told its author when you did.
 - folha starts and goes back to the home screen faster if you have a long reading history.
