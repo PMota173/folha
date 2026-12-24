@@ -1,6 +1,6 @@
 # Guide for working on folha
 
-An EPUB reader in Rust, GTK 4 and WebKitGTK 6. It should be fast, beautiful and have nothing to spare. `README.md` says what the app does; this is how to work on it. Everything in the repository is in English, except the app's translations.
+An EPUB reader in Rust, GTK 4 and WebKitGTK 6. It should be fast, beautiful and have nothing to spare. `README.md` says what the app does; this is how to work on it. `DECISIONS.md` says what it is, how it speaks and what is already decided: read it before proposing a feature or writing a text. Everything in the repository is in English, except the app's translations.
 
 ## Where things are
 
@@ -22,6 +22,7 @@ Several people or agents can work together: each in their own branch or worktree
 
 - **Interface and usability:** `*.css`, `panel.rs`, `home.rs`, `shelf.rs`, `card.rs`, `quotes.rs`, `time.rs`, `poster.rs` and the keys in `reader.rs`.
 - **Security:** whatever comes from outside is hostile. Start with `epub.rs` (zip and XML), the `folha://` scheme and `reader.js` (a book must not run scripts or reach the network), `article.rs` (links and `curl`), `assistant.rs` (what goes on the command line) and `notes.rs` (paths inside the notes folder).
+- **Voice:** `words.rs`, `setup.md`, `README.md`, `CHANGELOG.md` and the app's page in `data/`, following `DECISIONS.md`.
 - **Performance:** `library.rs` and `epub.rs` (opening many books), `reader.js` (`measure`, `findOffset` and `left_from` walk the whole chapter), `shelf.rs` and `dither.rs` (covers).
 
 `app.rs`, `reader.rs`, `reader.js` and `words.rs` belong to everyone: change only the part you need and don't reformat the rest. Security and performance work doesn't change how things look; if it has to, show before and after in pictures.
