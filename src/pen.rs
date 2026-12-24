@@ -170,6 +170,11 @@ impl Pen {
         self.write(text, x, y, size, bold, side, &self.ink)
     }
 
+    /// How far under its top a text stands. Fonts differ a lot in the room they leave over the letters.
+    pub fn stands(&self, size: f32, bold: bool) -> f32 {
+        self.layout("0", size, bold).baseline() as f32 / pango::SCALE as f32
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn write(&self, text: &str, x: f32, y: f32, size: f32, bold: bool, side: Side, color: &gdk::RGBA) -> f32 {
         let layout = self.layout(text, size, bold);

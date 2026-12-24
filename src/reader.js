@@ -270,6 +270,76 @@
     return text.length > limit ? text.slice(0, limit).trimEnd() + "…" : text;
   }
 
+  // Books often mark code only with a font. Its name tells, since the font itself may be missing.
+  function markCode() {
+    const mono = /mono(?!type)|courier|consol|menlo|typewriter|^["']?ltype|inconsolata|(source|fira) ?code/i;
+    const all = document.body.textContent.length;
+    const walk = (rules) => {
+      for (const rule of rules) {
+        const inside = rule.styleSheet ?? rule;
+        if (!rule.selectorText) {
+          if (inside.cssRules) walk(inside.cssRules);
+          continue;
+        }
+        if (!mono.test(rule.style.fontFamily)) continue;
+        const found = [...document.body.querySelectorAll(rule.selectorText)].filter((element) => !element.closest("pre, code, kbd, samp, tt"));
+        // A book all in such a font is only typewritten.
+        if (found.reduce((sum, element) => sum + element.textContent.length, 0) < all / 2) for (const element of found) element.dataset.code = "";
+      }
+    };
+    for (const sheet of document.styleSheets) try { walk(sheet.cssRules); } catch { /* Not a sheet of ours to read. */ }
+  }
+
+  // A drawing is dark on a light ground. A cover, alone on its page, is a picture even if it is light.
+  function isDrawing(image) {
+    if (image.localName !== "img") return !image.querySelector("image");
+    if (!document.querySelector("p, li, h1, h2, h3, table")) return false;
+    const side = 24, canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+    canvas.width = canvas.height = side;
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "#fff";
+    pen.fillRect(0, 0, side, side);
+    try {
+      pen.drawImage(image, 0, 0, side, side);
+      const dots = pen.getImageData(0, 0, side, side).data;
+      let light = 0;
+      for (let i = 0; i < dots.length; i += 4) light += dots[i] + dots[i + 1] + dots[i + 2];
+      return light / (765 * side * side) > 0.75;
+    } catch {
+      return false;
+    }
+  }
+
+  // Pictures in the page's two colors: in a drawing black is the ink, and in a photo the darker of the two.
+  const kinds = new Map();
+  function ink() {
+    document.getElementById("folha-ink")?.remove();
+    const style = getComputedStyle(document.documentElement);
+    const inked = style.getPropertyValue("--figures").trim() === "ink";
+    const images = document.body.querySelectorAll("img, svg:not(svg svg)");
+    if (inked && images.length) {
+      const parts = (color) => color.match(/[\d.]+/g).slice(0, 3).map((part) => part / 255);
+      const colors = [parts(style.color), parts(style.backgroundColor)];
+      const sum = (color) => color[0] + color[1] + color[2];
+      const tones = [...colors].sort((a, b) => sum(a) - sum(b));
+      // Pale colors would fade on the page: a drawing gets more ink than it had.
+      const curve = (gain) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((step) => 1 - Math.min(1, gain * (1 - step / 8)));
+      const table = (from, to, gain) => curve(gain).map((at) => (from + (to - from) * at).toFixed(3)).join(" ");
+      const filter = (id, [from, to], gain) =>
+        `<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer>` +
+        ["R", "G", "B"].map((part, i) => `<feFunc${part} type="table" tableValues="${table(from[i], to[i], gain)}"/>`).join("") +
+        "</feComponentTransfer></filter>";
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" id="folha-ink" width="0" height="0" style="position:absolute">` +
+        filter("folha-drawing", colors, 1.7) + filter("folha-photo", tones, 1) + "</svg>";
+      document.documentElement.append(document.importNode(new DOMParser().parseFromString(svg, "image/svg+xml").documentElement, true));
+    }
+    for (const image of images) {
+      if (inked && !kinds.has(image)) kinds.set(image, isDrawing(image) ? "drawing" : "photo");
+      if (inked) image.style.setProperty("filter", `url(#folha-${kinds.get(image)})`);
+      else image.style.removeProperty("filter");
+    }
+  }
+
   const ready = () => "folha" in document.documentElement.dataset;
 
   globalThis.folha = {
@@ -419,6 +489,7 @@
 
   function relayout() {
     if (!ready()) return;
+    ink();
     measure();
     show(pageOf(offset));
   }
@@ -434,6 +505,8 @@
     else addEventListener("load", done, { once: true });
   });
   loaded.then(() => {
+    markCode();
+    ink();
     // Many books have titles that are only short paragraphs in bold.
     for (const bold of document.querySelectorAll("p > b:only-child, p > strong:only-child")) {
       const text = bold.textContent.trim();

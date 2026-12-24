@@ -10,7 +10,7 @@ struct Choice {
     default: usize,
 }
 
-const CHOICES: [Choice; 6] = [
+const CHOICES: [Choice; 8] = [
     Choice {
         key: "font",
         name: "Font",
@@ -46,12 +46,16 @@ const CHOICES: [Choice; 6] = [
     },
     // Two only where they fit: see `page.css`.
     Choice { key: "pages", name: "Pages", options: &[("one", "1"), ("two side by side", "2")], default: 0 },
+    // See `ink` in `reader.js`.
+    Choice { key: "figures", name: "Figures", options: &[("in the theme's ink", "ink"), ("in color", "color")], default: 0 },
+    Choice { key: "footer", name: "Footer", options: &[("shown", ""), ("hidden", "")], default: 0 },
     // In the order of the words in `lang`.
     Choice { key: "language", name: "Language", options: &[("English", ""), ("Português", ""), ("Español", "")], default: 0 },
 ];
 
 pub const SIZE: usize = 1;
-const LANGUAGE: usize = 5;
+pub const FOOTER: usize = 6;
+const LANGUAGE: usize = 7;
 
 /// The chosen option of each choice.
 #[derive(Clone, Copy)]
@@ -77,6 +81,11 @@ impl Settings {
         self.0[LANGUAGE]
     }
 
+    /// Whether the ruler and the status line are out of sight.
+    pub fn hides_footer(&self) -> bool {
+        self.0[FOOTER] == 1
+    }
+
     /// Name and current option of each choice.
     pub fn rows(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
         CHOICES.iter().zip(self.0).map(|(choice, chosen)| (tr(choice.name), tr(choice.options[chosen].0)))
@@ -96,8 +105,8 @@ impl Settings {
     }
 
     pub fn css(&self) -> String {
-        let [font, size, width, leading, pages, _] = std::array::from_fn(|i| CHOICES[i].options[self.0[i]].1);
-        let mut css = format!(":root {{ --size: {size}; --width: {width}; --leading: {leading}; --wanted: {pages}; }}\n");
+        let [font, size, width, leading, pages, figures, ..]: [&str; CHOICES.len()] = std::array::from_fn(|i| CHOICES[i].options[self.0[i]].1);
+        let mut css = format!(":root {{ --size: {size}; --width: {width}; --leading: {leading}; --wanted: {pages}; --figures: {figures}; }}\n");
         if !font.is_empty() {
             // Books name fonts all over; code keeps the monospaced one.
             css += &format!(

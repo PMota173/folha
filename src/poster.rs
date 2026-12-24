@@ -43,7 +43,7 @@ pub fn draw(window: &gtk::ApplicationWindow, theme: &Theme, poster: &Poster) -> 
     stripes(&pen, MARGIN + name + 24.0, 74.0, INNER - name - when - 48.0);
     pen.fill(MARGIN, 128.0, INNER, 4.0, &pen.ink);
 
-    pen.text(&duration(totals.seconds), MARGIN - 6.0, 160.0, 150.0, true, Side::Left);
+    pen.text(&duration(totals.seconds), MARGIN - 6.0, 284.0 - pen.stands(150.0, true), 150.0, true, Side::Left);
     let books = plural(totals.books.len() - poster.articles, tr("book"), tr("books"));
     let articles = plural(poster.articles, tr("article"), tr("articles"));
     let what: Vec<_> = [books, articles].into_iter().flatten().collect();
@@ -106,8 +106,8 @@ pub fn draw(window: &gtk::ApplicationWindow, theme: &Theme, poster: &Poster) -> 
     pen.fill(MARGIN, 1206.0, INNER, 2.0, &pen.ink);
     match &poster.quote {
         Some((text, from)) => {
-            pen.paragraph(&format!("“{text}”"), MARGIN, 1220.0, INNER, 2, 25.0, false);
-            pen.paragraph(&format!("— {from}"), MARGIN, 1279.0, INNER, 1, 21.0, false);
+            pen.paragraph(&format!("“{text}”"), MARGIN, 1213.0, INNER, 2, 23.0, false);
+            pen.paragraph(&format!("— {from}"), MARGIN, 1277.0, INNER, 1, 20.0, false);
         }
         None => stripes(&pen, MARGIN, 1244.0, INNER),
     }

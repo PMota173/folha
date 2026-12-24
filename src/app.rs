@@ -55,6 +55,8 @@ pub struct App {
     /// What the highlights panel shows.
     kept: RefCell<Vec<Kept>>,
     confirm: Rc<Confirm>,
+    /// Whether the window may close and lose what was being written.
+    leaving: Cell<bool>,
     prompt: gtk::Box,
     note: gtk::Entry,
     /// The note as it was before being changed.
@@ -262,6 +264,7 @@ impl App {
             settings: Cell::new(settings),
             kept: RefCell::default(),
             confirm,
+            leaving: Cell::new(false),
             written: RefCell::default(),
             noting: RefCell::default(),
             prompt_hint,
@@ -357,7 +360,20 @@ impl App {
         });
         let weak = Rc::downgrade(self);
         self.window.connect_close_request(move |_| {
-            weak.upgrade().inspect(|app| app.reader.borrow().iter().for_each(|reader| reader.close_visit()));
+            let Some(app) = weak.upgrade() else { return glib::Propagation::Proceed };
+            if let Some(text) = app.unsaved().filter(|_| !app.leaving.get()) {
+                if !app.confirm.is_open() {
+                    let weak = weak.clone();
+                    confirm::discard(&app.confirm, &text, move || {
+                        weak.upgrade().inspect(|app| {
+                            app.leaving.set(true);
+                            app.window.close();
+                        });
+                    });
+                }
+                return glib::Propagation::Stop;
+            }
+            app.reader.borrow().iter().for_each(|reader| reader.close_visit());
             glib::Propagation::Proceed
         });
 
@@ -405,6 +421,11 @@ impl App {
             Key::s => return self.show_numbers() == (),
             Key::plus | Key::equal | Key::KP_Add => return self.change_setting(settings::SIZE, 1) == (),
             Key::minus | Key::KP_Subtract => return self.change_setting(settings::SIZE, -1) == (),
+            Key::z if self.reader.borrow().is_some() => {
+                let step = if self.settings.get().hides_footer() { -1 } else { 1 };
+                self.change_setting(settings::FOOTER, step);
+                return true;
+            }
             Key::Escape if screen.as_deref() != Some("home") => return self.show_home() == (),
             _ => {}
         }
@@ -965,8 +986,10 @@ impl App {
 
     fn show_book_numbers(self: &Rc<Self>, key: &str) {
         let known = self.entries.borrow().iter().find(|e| e.key == key).map(|e| (e.title.clone(), e.path.clone()));
-        let title = known.as_ref().map_or(tr("Book"), |(title, _)| title);
-        self.fill_book_numbers(key, title, known.as_ref().map(|(_, path)| path));
+        // The log remembers the ones that are gone from the folder.
+        let title = known.as_ref().map(|(title, _)| title.clone())
+            .or_else(|| stats::load(&log::file()).into_iter().find(|r| r.book == key).map(|r| r.title));
+        self.fill_book_numbers(key, title.as_deref().unwrap_or(tr("Book")), known.as_ref().map(|(_, path)| path));
     }
 
     fn fill_book_numbers(&self, key: &str, title: &str, path: Option<&PathBuf>) {

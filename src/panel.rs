@@ -135,6 +135,8 @@ pub struct Row {
 /// A list over the page: contents, bookmarks, search, highlights, settings or keys.
 pub struct Panel {
     pub widget: gtk::Box,
+    /// Whether it is a short one, with the page in sight.
+    low: bool,
     name: gtk::Label,
     detail: gtk::Label,
     search: gtk::Entry,
@@ -197,16 +199,19 @@ impl Panel {
             let group = groups.get(i).copied().flatten();
             group.is_none() || group == open.get() || i == 0 || groups[i - 1] != group
         });
-        Panel { widget, name, detail, search, list, rows, nothing, hint, sections, groups, unfolded, heads, focused: Rc::default() }
+        Panel { widget, low: false, name, detail, search, list, rows, nothing, hint, sections, groups, unfolded, heads, focused: Rc::default() }
     }
 
     /// A short one at the bottom, that leaves the page in sight.
     pub fn sheet() -> Self {
-        let panel = Self::new();
+        let panel = Panel { low: true, ..Self::new() };
         panel.widget.set_css_classes(&["sheet"]);
         panel.widget.set_valign(gtk::Align::End);
         panel.rows.set_propagate_natural_height(true);
-        panel.rows.set_max_content_height(420);
+        // Answers are read, and long lines are hard to follow.
+        panel.nothing.add_css_class("answer");
+        panel.nothing.set_max_width_chars(90);
+        panel.nothing.set_halign(gtk::Align::Start);
         panel
     }
 
@@ -289,6 +294,9 @@ impl Panel {
         self.detail.set_text("");
         self.set_hint(hint);
         self.search.set_visible(false);
+        if let Some(root) = self.widget.root().filter(|_| self.low) {
+            self.rows.set_max_content_height((root.height() * 2 / 5).clamp(120, 420));
+        }
         self.fill(nothing, rows);
         self.widget.set_visible(true);
         self.select(selected);

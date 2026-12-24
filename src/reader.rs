@@ -83,6 +83,9 @@ pub struct Reader {
     ending: Cell<bool>,
     /// Hangs over a page with a bookmark.
     ribbon: Canvas,
+    footer: gtk::Box,
+    /// Whether the ruler and the footer are only there when they have something to say.
+    clean: Cell<bool>,
     pub widget: gtk::Overlay,
     chapter: Cell<usize>,
     /// Between asking for a chapter and hearing back from it.
@@ -174,6 +177,8 @@ impl Reader {
             links: RefCell::default(),
             ending: Cell::new(false),
             ribbon,
+            footer,
+            clean: Cell::new(settings.hides_footer()),
             widget,
             chapter: Cell::new(0),
             loading: Cell::new(false),
@@ -241,6 +246,8 @@ impl Reader {
 
     pub fn dress(&self, theme: &Theme, settings: &Settings) {
         dress(&self.view, theme, settings);
+        self.clean.set(settings.hides_footer());
+        self.show_status();
         if !self.loading.get() {
             self.run("folha.relayout()", |_| {});
         }
@@ -349,7 +356,7 @@ impl Reader {
         }
         let rows = links.iter().zip(&texts).map(|((_, label, note), text)| {
             let line = gtk::Label::builder()
-                .xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).css_classes(["note"]).build();
+                .xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).css_classes(["note"]).max_width_chars(100).halign(gtk::Align::Start).build();
             let [label, text] = [label, text].map(|text| glib::markup_escape_text(text));
             line.set_markup(&if *note { format!("<b>{label}</b>  {text}") } else { format!("<b>{label}</b>  <span alpha='75%'>{text}</span>") });
             Row { body: Some(line.upcast()), ..Row::default() }
@@ -747,7 +754,7 @@ impl Reader {
                 ("f", "notes and links on the page"), ("w", "dictionary (or double-click a word)"), ("v e", "explain the passage with Claude"),
                 ("v t", "translate the passage with Claude"), ("v c", "code example from Claude"),
             ]),
-            ("Appearance", &[("a", "settings"), ("+  −", "text size"), ("s", "time and pace in this book")]),
+            ("Appearance", &[("a", "settings"), ("+  −", "text size"), ("z", "hide the footer or show it"), ("s", "time and pace in this book")]),
             ("Leave", &[("esc", "home"), ("q", "quit")]),
         ]);
     }
@@ -929,6 +936,11 @@ impl Reader {
         let marked =
             self.marks.borrow().iter().any(|m| m.chapter == chapter && (page.start..page.end).contains(&m.offset));
         self.ribbon.set_visible(marked);
+        // It keeps its room, or the text would move.
+        let shown = !self.clean.get() || self.choosing.get() || !self.notice.borrow().is_empty();
+        let opacity = if shown { 1.0 } else { 0.0 };
+        self.ruler.set_opacity(opacity);
+        self.footer.set_opacity(opacity);
         self.status.set_text(&page.status);
         self.left.set_visible(!self.choosing.get());
         self.left.set_text(&self.time_left.get().map_or(String::new(), |left| t!("~{} left", stats::duration(left.max(60.0)))));

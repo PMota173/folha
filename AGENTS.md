@@ -56,4 +56,6 @@ tools/telas.sh nome 1600x900 - k:Return s:2 k:f s:.5 p:notas
 
 `tools/telas.sh` abre o app numa tela invisível, com uma cópia dos livros e do estado, aperta teclas, clica e fotografa em `target/telas/`. O app de verdade não é tocado. Rode sem argumentos para ver os passos; várias execuções podem ir juntas. Ele desenha por software, então não serve para medir fluidez.
 
+`tools/perfil.py` cria um leitor inventado em `target/perfil`; com `FOLHA_PROFILE=target/perfil`, as fotos não mostram a leitura do Pedro. Use sempre que a imagem for sair do computador.
+
 O `wtype -k` ignora maiúsculas: para `J`, use `t:J`.

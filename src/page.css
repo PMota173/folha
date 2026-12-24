@@ -67,6 +67,10 @@ a[href] { text-decoration: underline 1px !important; text-underline-offset: .2em
 pre, code, kbd, samp, tt,
 :is(pre, code, kbd, samp, tt) * { font-family: monospace !important; }
 
+[data-code], [data-code] * { font-family: monospace !important; }
+[data-code] { font-size: .85em !important; }
+[data-code] [data-code] { font-size: 1em !important; }
+
 pre {
   white-space: pre-wrap !important;
   overflow-wrap: anywhere !important;

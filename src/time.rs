@@ -73,8 +73,9 @@ fn facts(period: Period, readings: &[Reading]) -> Facts {
         Period::Year(year) => if days_in(year, 2) == 29 { 366 } else { 365 },
         Period::Always => today.unwrap_or(0).max(29) + 1,
     };
-    let marks = if let Period::Month(..) = period {
-        (0..days).map(|day| ((day + 1).to_string(), day)).collect()
+    // Up to two months there is room for the days.
+    let marks = if days <= 62 {
+        (0..days).filter_map(|day| Some((first.add_days(day).ok()?.day_of_month().to_string(), day))).collect()
     } else {
         let months = (0..).map_while(|i| first.add_months(i).ok()).map(|month| (month.month(), month.year(), day_number(&month) - start));
         months.take_while(|(.., day)| *day < days).map(|(month, year, day)| {
@@ -112,7 +113,9 @@ fn draw(pen: &Pen, width: f32, height: f32, facts: &Facts, piece: usize) {
     let faint = pen.faint(0.68);
     let big = (height * 0.17).clamp(56.0, 132.0);
     let line = 21.0 * k;
-    pen.text(&duration(totals.seconds), -big * 0.05, 0.0, big / k, true, Side::Left);
+    // Where the numbers stand, whatever the font.
+    let stands = big * 0.88;
+    pen.text(&duration(totals.seconds), -big * 0.05, stands - pen.stands(big / k, true), big / k, true, Side::Left);
     let under = big * 1.08;
     pen.write(&habit(totals), 0.0, under, 18.0, false, Side::Left, &faint);
     let sessions = plural(totals.sessions, tr("session"), tr("sessions")).unwrap_or_default();
