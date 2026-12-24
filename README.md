@@ -13,7 +13,7 @@ folha is an EPUB reader with the look of an e-ink screen. Use it with the keyboa
 
 [Features](#features) · [Install](#install) · [Keys](#keys) · [Your data](#your-data) · [Contributing](#contributing)
 
-<img src="docs/demo.gif" alt="Opening a book from the shelf, highlighting a sentence with the mouse, looking at the contents and changing the theme">
+<img src="docs/demo.gif" alt="Opening a book from the shelf, highlighting a sentence with the mouse, looking at the contents, trying a font in the settings and changing the theme">
 
 </div>
 
