@@ -88,13 +88,18 @@ It doesn't update by itself: to update, download the new file and install it aga
 This works on any distribution with [Flatpak](https://flatpak.org/setup/), including Ubuntu 24.04, Linux Mint 22 and Debian 12:
 
 ```sh
-curl -LO https://github.com/PMota173/folha/releases/latest/download/folha.flatpak
-flatpak install --user folha.flatpak
+flatpak install --user https://pmota173.github.io/folha/folha.flatpakref
 ```
 
-The file is small, but the first time Flatpak also downloads the GNOME libraries it needs, several hundred MB, unless another app already brought them.
+`flatpak update` brings the new versions. folha is small, but the first time Flatpak also downloads the GNOME libraries it needs, several hundred MB, unless another app already brought them.
 
-It is the whole app except for the AI, which can't be reached from inside a Flatpak. It doesn't update by itself: to update, download the new file and install it again. A book you open from the file manager stays on the shelf only until you close folha, so drag it into the window if you want to keep it.
+It is the whole app except for the AI, which can't be reached from inside a Flatpak. A book you open from the file manager stays on the shelf only until you close folha, so drag it into the window if you want to keep it.
+
+If you installed it from the `folha.flatpak` file, it doesn't update. Remove it first and then install it as above. Your reading and settings stay:
+
+```sh
+flatpak uninstall --user io.github.pmota173.folha
+```
 
 ### From the source
 

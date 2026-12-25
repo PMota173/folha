@@ -61,6 +61,8 @@ tools/shots.sh name 1600x900 - k:Return s:2 k:f s:.5 p:notes
 
 `tools/flatpak.sh` builds the Flatpak. In there, folha reaches only the folders in `io.github.pmota173.folha.yml` and the ones the reader picks in a dialog: writing anywhere else seems to work and is lost, so ask `state::vanishes` first.
 
+`site.yml` publishes the page and, with `tools/flatpak_repo.sh`, the repository that Flatpak updates from, made with the `folha.flatpak` of the latest release and signed with the secret `FLATPAK_KEY`. A release has to have that file when it is published. Never change the key: who already has folha would stop getting updates.
+
 `packaging/PKGBUILD` builds the package for Arch and Omarchy from a published tag. For a release, change `pkgver` and `sha256sums`, run `makepkg` in a clean Arch and attach the result as `folha-x86_64.pkg.tar.zst`, the name the README downloads. The release page starts with what folha is and how to install it, for who just arrived, and then says what changed.
 
 `tools/sample_reader.py` makes up a reader in `target/reader`; with `FOLHA_PROFILE=target/reader`, the pictures don't show anyone's real reading. Always use it when a picture will leave the computer.

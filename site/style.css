@@ -74,9 +74,10 @@ nav a { margin-left: 22px; }
 .tabs > input:focus-visible + label { outline: 3px solid var(--ink); outline-offset: 3px; }
 .tabs > div { flex-basis: 100%; display: none; min-width: 0; }
 #arch:checked ~ .for-arch, #other:checked ~ .for-other { display: block; }
+p code { font: inherit; font-weight: 700; }
 pre { position: relative; border: 3px solid; margin-top: -3px; background: var(--paper); font: inherit; }
 pre code { display: block; font: inherit; font-size: 16px; overflow-x: auto; padding: 20px 120px 20px 20px; }
-pre button { position: absolute; right: 18px; top: 24px; padding: 4px 14px 2px; font-size: 16px; }
+pre button { position: absolute; right: 18px; inset-block: 0; margin: auto 0; height: fit-content; padding: 4px 14px 2px; font-size: 16px; }
 
 .star { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 40px; border: 3px solid; padding: 24px 26px; margin-bottom: 90px; }
 .star p { max-width: none; }
@@ -92,7 +93,7 @@ footer { padding: 28px 0 50px; font-size: 16px; }
   .frame .page { width: 136%; margin-left: -18%; }
   .frame .highlights { width: 170%; }
   pre code { padding: 18px 18px 64px; }
-  pre button { top: auto; bottom: 12px; right: 12px; }
+  pre button { inset-block: auto 12px; right: 12px; }
   .more { margin-top: 84px; }
   .install { padding: 84px 0 60px; }
   #spines span { border-width: 1px; padding: 5px 0; }

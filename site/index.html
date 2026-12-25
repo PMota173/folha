@@ -97,9 +97,8 @@ sudo pacman -U folha-x86_64.pkg.tar.zst</code></pre>
           <p>Update your system first.</p>
         </div>
         <div class="for-other">
-          <pre><code>curl -LO https://github.com/PMota173/folha/releases/latest/download/folha.flatpak
-flatpak install --user folha.flatpak</code></pre>
-          <p>You need <a href="https://flatpak.org/setup/">Flatpak</a>. The first time, it may also download several hundred MB of GNOME libraries. This version doesn't have the AI features.</p>
+          <pre><code>flatpak install --user https://pmota173.github.io/folha/folha.flatpakref</code></pre>
+          <p>You need <a href="https://flatpak.org/setup/">Flatpak</a>. The first time, it may also download several hundred MB of GNOME libraries. This version doesn't have the AI features. To update it, run <code>flatpak update</code>.</p>
         </div>
       </div>
       <p>Then open folha and drag your books into it. If you don't have any, it can get you a free classic. To build it yourself, see the <a href="https://github.com/PMota173/folha#from-the-source">instructions on GitHub</a>.</p>
