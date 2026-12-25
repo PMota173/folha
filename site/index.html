@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>folha: a bookshelf for your Linux desktop</title>
+<meta name="description" content="A free EPUB reader for Linux with the look of an e-ink screen.">
+<meta property="og:title" content="folha: a bookshelf for your Linux desktop">
+<meta property="og:description" content="A free EPUB reader for Linux with the look of an e-ink screen.">
+<meta property="og:image" content="https://pmota173.github.io/folha/social.png">
+<meta property="og:url" content="https://pmota173.github.io/folha/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#fffcf0">
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="fonts/CourierPrime-Bold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+
+<header class="wide">
+  <b>folha</b>
+  <nav><a href="#install">Install</a> <a href="https://github.com/PMota173/folha">GitHub</a></nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wide">
+      <h1>A bookshelf for your Linux&nbsp;desktop</h1>
+      <p>folha is a free EPUB reader with the look of an e-ink screen.</p>
+      <p class="actions"><a class="button full" href="#install">Install</a> <a class="button" href="https://github.com/PMota173/folha">See the code</a></p>
+    </div>
+    <div class="wide shot shelf" role="img" aria-label="The shelf in folha: Walden with its cover showing, and the spines of eight other books, with ribbons on the ones being read"></div>
+    <div class="board"></div>
+  </section>
+
+  <section class="themes">
+    <fieldset class="wide">
+      <legend>Pick a theme</legend>
+      <div id="spines"></div>
+    </fieldset>
+    <div class="board"></div>
+    <div class="wide"><p>These are the ones in the app. You can also make your own with two colors, or let folha follow your desktop. On Omarchy it follows your theme.</p></div>
+  </section>
+
+  <section class="wide row">
+    <div>
+      <h2>Highlight without leaving the page</h2>
+      <p>Drag over a passage, or press <kbd>v</kbd> to pick a sentence. You can write a note on it, look up a word, or open a footnote right there.</p>
+    </div>
+    <div class="frame"><div class="shot page" role="img" aria-label="A page of Walden with a highlighted sentence, and the keys you can use in a bar below"></div></div>
+  </section>
+
+  <section class="wide flip row">
+    <div>
+      <h2>Find it again later</h2>
+      <p>Highlights from all your books are in one place. Send them to Obsidian or to any folder of Markdown files.</p>
+    </div>
+    <div class="frame"><div class="shot highlights" role="img" aria-label="Highlights from several books, one of them with a note"></div></div>
+  </section>
+
+  <section class="wide row">
+    <div>
+      <h2>See how much you read</h2>
+      <p>folha counts the time you spend on each book and your words per minute. Each month and each year becomes a poster you can save as a picture.</p>
+    </div>
+    <div class="shot review" role="img" aria-label="A poster of December: 23 hours and 35 minutes of reading in 5 books"></div>
+  </section>
+
+  <section class="wide flip row">
+    <div>
+      <h2>Know what's left</h2>
+      <p>The contents show what you have read and how long each chapter is. While you read, folha uses your own pace to tell how many minutes are left.</p>
+    </div>
+    <div class="frame"><div class="shot contents" role="img" aria-label="The contents of Walden, with the pages already read filled in"></div></div>
+  </section>
+
+  <section class="wide more">
+    <h2>Also in folha</h2>
+    <ul>
+      <li>Everything works with the keyboard or the mouse, and there is a vim mode</li>
+      <li>One page or two side by side</li>
+      <li>Offline dictionaries from English to five languages</li>
+      <li>Web articles saved as books</li>
+      <li>Explanations from Claude, Codex or OpenCode, if you use one</li>
+      <li>In English, Portuguese and Spanish</li>
+    </ul>
+    <p>There is no account and no telemetry. Your books, highlights and reading time are files on your computer.</p>
+  </section>
+
+  <section class="install" id="install">
+    <div class="wide">
+      <h2>Install</h2>
+      <p>folha runs on Linux and opens EPUB files.</p>
+      <div class="tabs">
+        <input type="radio" name="system" id="arch" checked><label for="arch">Arch and Omarchy</label>
+        <input type="radio" name="system" id="other"><label for="other">Any other Linux</label>
+        <div class="for-arch">
+          <pre><code>curl -LO https://github.com/PMota173/folha/releases/latest/download/folha-x86_64.pkg.tar.zst
+sudo pacman -U folha-x86_64.pkg.tar.zst</code></pre>
+          <p>Update your system first.</p>
+        </div>
+        <div class="for-other">
+          <pre><code>curl -LO https://github.com/PMota173/folha/releases/latest/download/folha.flatpak
+flatpak install --user folha.flatpak</code></pre>
+          <p>You need <a href="https://flatpak.org/setup/">Flatpak</a>. The first time, it may also download several hundred MB of GNOME libraries. This version doesn't have the AI features.</p>
+        </div>
+      </div>
+      <p>Then open folha and drag your books into it. If you don't have any, it can get you a free classic. To build it yourself, see the <a href="https://github.com/PMota173/folha#from-the-source">instructions on GitHub</a>.</p>
+    </div>
+  </section>
+</main>
+
+<div class="board"></div>
+<footer class="wide">
+  <p><a href="https://github.com/PMota173/folha">Source code</a>, under GPL 3. <a href="https://github.com/PMota173/folha/issues">Report a problem</a>.</p>
+  <p>The books in the pictures are from <a href="https://www.gutenberg.org">Project Gutenberg</a>, and the reading history is invented.</p>
+</footer>
+<script src="script.js"></script>
+</html>

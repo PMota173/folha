@@ -1,0 +1,96 @@
+@font-face { font-family: "Courier Prime"; src: url(fonts/CourierPrime-Regular.ttf); font-display: swap; }
+@font-face { font-family: "Courier Prime"; src: url(fonts/CourierPrime-Bold.ttf); font-weight: 700; font-display: swap; }
+
+/* Like the app: one ink on one paper. script.js changes both. */
+:root { --paper: #fffcf0; --ink: #100f0f; }
+.dark { color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; }
+body { background: var(--paper); color: var(--ink); font: 18px/1.55 "Courier Prime", monospace; transition: background-color .2s, color .2s; }
+::selection { background: var(--ink); color: var(--paper); }
+a { color: inherit; text-underline-offset: 3px; }
+a:hover { background: var(--ink); color: var(--paper); }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+h1, h2 { line-height: 1.15; text-wrap: balance; }
+h1 { font-size: clamp(34px, 5.6vw, 68px); letter-spacing: -.03em; max-width: 24ch; }
+h2 { font-size: clamp(25px, 2.8vw, 34px); letter-spacing: -.02em; }
+p { max-width: 60ch; }
+kbd { font: inherit; font-weight: 700; border: 2px solid; padding: 0 .35em; }
+.wide { width: min(1192px, 100% - 40px); margin-inline: auto; }
+
+header { display: flex; justify-content: space-between; padding: 26px 0; font-size: 20px; }
+nav a { margin-left: 22px; }
+
+.board { height: 26px; border-top: 13px solid var(--ink); background: radial-gradient(var(--ink) 1.1px, transparent 1.3px) 0 1px / 4px 4px; transition: border-color .2s; }
+
+.hero h1 { margin: 22px 0 18px; }
+.hero p { font-size: 21px; max-width: none; }
+.actions { display: flex; flex-wrap: wrap; gap: 14px; margin: 26px 0 44px; }
+.button, button { font: inherit; font-weight: 700; color: var(--ink); background: var(--paper); border: 3px solid var(--ink); padding: 9px 22px 7px; text-decoration: none; cursor: pointer; }
+.button.full, .button:hover, button:hover { background: var(--ink); color: var(--paper); }
+.button.full:hover { background: var(--paper); color: var(--ink); }
+
+/* The pictures are only the ink, and take its color. Covers are drawn differently on dark paper. */
+.shot { --picture: var(--light); aspect-ratio: var(--size); background: var(--ink); -webkit-mask: var(--picture) center / 100% 100% no-repeat; mask: var(--picture) center / 100% 100% no-repeat; transition: background-color .2s; }
+.dark .shot { --picture: var(--dark); }
+.shelf { --size: 2384 / 812; --light: url(img/shelf-light.webp); --dark: url(img/shelf-dark.webp); }
+.page { --size: 2000 / 1360; --light: url(img/page-light.webp); --dark: url(img/page-dark.webp); }
+.highlights { --size: 2000 / 1360; --light: url(img/highlights-light.webp); --dark: url(img/highlights-dark.webp); }
+.review { --size: 1160 / 1470; --light: url(img/review-light.webp); --dark: url(img/review-dark.webp); }
+.contents { --size: 2000 / 1360; --light: url(img/contents-light.webp); --dark: url(img/contents-dark.webp); }
+
+.themes { padding-top: 46px; }
+.themes fieldset { border: 0; padding: 0; min-width: 0; }
+.themes legend { font-weight: 700; font-size: 22px; padding: 0; }
+.themes p { padding-top: 22px; }
+#spines { display: flex; align-items: flex-end; gap: clamp(2px, .7vw, 9px); padding-top: 34px; }
+#spines label { position: relative; flex: 1 1 0; min-width: 0; height: calc(178px + var(--tall) * 1px); border: 2px solid var(--fg); border-bottom: 0; background: var(--coat) var(--bg); color: var(--fg); display: grid; justify-items: center; padding-top: 16px; cursor: pointer; transition: height .2s ease-out; }
+#spines span { writing-mode: vertical-rl; height: max-content; background: var(--bg); border: 2px solid var(--fg); font-weight: 700; font-size: clamp(11px, 1.35vw, 16px); line-height: 1.3; padding: 7px 1px; white-space: nowrap; }
+#spines input { position: absolute; inset: 0; opacity: 0; cursor: pointer; margin: 0; }
+#spines label:hover { height: calc(188px + var(--tall) * 1px); }
+#spines label:has(:checked) { height: 228px; }
+#spines label:has(:checked)::before { content: "\25BE"; position: absolute; top: -27px; color: var(--ink); font-size: 22px; line-height: 1; }
+#spines label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+.row { display: grid; grid-template-columns: 5fr 8fr; gap: 28px 64px; align-items: center; margin-top: 110px; }
+.row p, .more p { margin-top: 14px; }
+.flip { grid-template-columns: 8fr 5fr; }
+.flip > :first-child { order: 1; }
+.frame { border: 3px solid; overflow: hidden; }
+.row .review { width: min(430px, 100%); justify-self: center; }
+
+.more { margin-top: 120px; }
+.more ul { list-style: none; padding: 0; margin: 22px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); column-gap: 64px; }
+.more li { padding: 11px 0; border-bottom: 2px dotted; }
+
+.install { padding: 120px 0 90px; }
+.install p { margin: 12px 0; }
+.tabs { margin: 26px 0; display: flex; flex-wrap: wrap; }
+.tabs > input { position: absolute; opacity: 0; }
+.tabs > label { border: 3px solid; padding: 9px 20px 7px; cursor: pointer; font-weight: 700; margin-right: -3px; }
+.tabs > input:checked + label { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.tabs > input:focus-visible + label { outline: 3px solid var(--ink); outline-offset: 3px; }
+.tabs > div { flex-basis: 100%; display: none; min-width: 0; }
+#arch:checked ~ .for-arch, #other:checked ~ .for-other { display: block; }
+pre { position: relative; border: 3px solid; margin-top: -3px; background: var(--paper); font: inherit; }
+pre code { display: block; font: inherit; font-size: 16px; overflow-x: auto; padding: 20px 120px 20px 20px; }
+pre button { position: absolute; right: 18px; top: 24px; padding: 4px 14px 2px; font-size: 16px; }
+
+footer { padding: 28px 0 50px; font-size: 16px; }
+
+@media (max-width: 760px) {
+  body { font-size: 17px; }
+  .hero p { font-size: 18px; }
+  .hero .shelf { width: 100%; --size: 900 / 722; --light: url(img/shelf-small-light.webp); --dark: url(img/shelf-small-dark.webp); }
+  .row { grid-template-columns: 1fr; margin-top: 76px; }
+  .flip > :first-child { order: 0; }
+  .frame .page { width: 136%; margin-left: -18%; }
+  .frame .highlights { width: 170%; }
+  pre code { padding: 18px 18px 64px; }
+  pre button { top: auto; bottom: 12px; right: 12px; }
+  .more { margin-top: 84px; }
+  .install { padding: 84px 0 60px; }
+  #spines span { border-width: 1px; padding: 5px 0; }
+  .tabs > label { flex: 1; padding-inline: 8px; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
