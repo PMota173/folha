@@ -78,6 +78,9 @@ pre { position: relative; border: 3px solid; margin-top: -3px; background: var(-
 pre code { display: block; font: inherit; font-size: 16px; overflow-x: auto; padding: 20px 120px 20px 20px; }
 pre button { position: absolute; right: 18px; top: 24px; padding: 4px 14px 2px; font-size: 16px; }
 
+.star { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 40px; border: 3px solid; padding: 24px 26px; margin-bottom: 90px; }
+.star p { max-width: none; }
+
 footer { padding: 28px 0 50px; font-size: 16px; }
 
 @media (max-width: 760px) {
