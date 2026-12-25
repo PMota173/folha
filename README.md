@@ -11,7 +11,7 @@ folha is an EPUB reader with the look of an e-ink screen. Use it with the keyboa
 ![GTK](https://img.shields.io/badge/GTK-4.18+-222?logo=gtk&logoColor=white)
 ![Linux](https://img.shields.io/badge/for-Linux-222?logo=linux&logoColor=white)
 
-[Features](#features) · [Is it for you?](#is-it-for-you) · [Install](#install) · [Keys](#keys) · [Your data](#your-data) · [Contributing](#contributing)
+[Features](#features) · [Install](#install) · [Keys](#keys) · [Your data](#your-data) · [Contributing](#contributing)
 
 <img src="docs/demo.gif" alt="Opening a book from the shelf, highlighting a sentence with the mouse, looking at the contents, trying a font in the settings and changing the theme">
 
@@ -69,12 +69,6 @@ Drag over a passage, or press <kbd>v</kbd> to select a sentence. What you can do
 - Offline dictionaries from English to Portuguese, Spanish, French, German and Italian
 - [Explanations and translations](docs/claude.png) of a passage by Claude Code, Codex or OpenCode
 - Interface in English, Portuguese and Spanish
-
-## Is it for you?
-
-folha is for people who read on their computer and like the keyboard, though the mouse works everywhere too. It keeps your highlights, notes and reading time in plain files on your disk, with no account.
-
-It opens EPUB and nothing else, and it doesn't sync between computers. If you also read PDFs, Kindle files or comics, [Foliate](https://johnfactotum.github.io/foliate/) opens those and is a very good reader. Your books stay in a normal folder, so you can use both.
 
 ## Install
 
