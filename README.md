@@ -72,7 +72,7 @@ Drag over a passage, or press <kbd>v</kbd> to select a sentence. What you can do
 
 ## Is it for you?
 
-folha is for reading books at your computer, one page at a time, and coming back to them later. The shelf shows where you are in each book, every screen works from the keyboard, and your highlights, notes and reading time stay in plain files on your disk.
+folha is for people who read on their computer and like the keyboard, though the mouse works everywhere too. It keeps your highlights, notes and reading time in plain files on your disk, with no account.
 
 It opens EPUB and nothing else, and it doesn't sync between computers. If you also read PDFs, Kindle files or comics, [Foliate](https://johnfactotum.github.io/foliate/) opens those and is a very good reader. Your books stay in a normal folder, so you can use both.
 
