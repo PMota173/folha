@@ -61,6 +61,8 @@ tools/shots.sh name 1600x900 - k:Return s:2 k:f s:.5 p:notes
 
 `tools/flatpak.sh` builds the Flatpak. In there, folha reaches only the folders in `io.github.pmota173.folha.yml` and the ones the reader picks in a dialog: writing anywhere else seems to work and is lost, so ask `state::vanishes` first.
 
+`packaging/PKGBUILD` builds the package for Arch and Omarchy from a published tag. For a release, change `pkgver` and `sha256sums`, run `makepkg` in a clean Arch and attach the result as `folha-x86_64.pkg.tar.zst`, the name the README downloads. The release page starts with what folha is and how to install it, for who just arrived, and then says what changed.
+
 `tools/sample_reader.py` makes up a reader in `target/reader`; with `FOLHA_PROFILE=target/reader`, the pictures don't show anyone's real reading. Always use it when a picture will leave the computer.
 
 `wtype -k` ignores capitals: for `J`, use `t:J`.

@@ -1,0 +1,34 @@
+# The package for Arch and Omarchy that goes in each release. Build it with makepkg, in a clean Arch.
+pkgname=folha
+pkgver=0.2.2
+pkgrel=1
+pkgdesc='A bookshelf for your Linux desktop: an EPUB reader with the look of an e-ink screen'
+arch=(x86_64)
+url=https://github.com/PMota173/folha
+license=(GPL-3.0-only OFL-1.1)
+depends=(curl gcc-libs glibc gtk4 hicolor-icon-theme webkitgtk-6.0)
+makedepends=(cargo)
+options=(!debug)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=(4338d0f167c58e158d7122a425bad3fefde9ff5d68dee8d0ad5939d33d20d157)
+
+build() {
+  cd "$pkgname-$pkgver"
+  cargo build --release --locked
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  cargo test --release --locked
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  local id=io.github.pmota173.folha
+  install -Dm755 target/release/folha -t "$pkgdir/usr/bin"
+  install -Dm644 "data/$id.desktop" -t "$pkgdir/usr/share/applications"
+  install -Dm644 "data/$id.metainfo.xml" -t "$pkgdir/usr/share/metainfo"
+  install -Dm644 "data/$id.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+  install -Dm644 data/fonts/*.ttf -t "$pkgdir/usr/share/fonts/folha"
+  install -Dm644 data/fonts/OFL.txt -t "$pkgdir/usr/share/licenses/folha"
+}

@@ -11,7 +11,7 @@ folha is an EPUB reader with the look of an e-ink screen. Use it with the keyboa
 ![GTK](https://img.shields.io/badge/GTK-4.18+-222?logo=gtk&logoColor=white)
 ![Linux](https://img.shields.io/badge/for-Linux-222?logo=linux&logoColor=white)
 
-[Features](#features) · [Install](#install) · [Keys](#keys) · [Your data](#your-data) · [Contributing](#contributing)
+[Features](#features) · [Is it for you?](#is-it-for-you) · [Install](#install) · [Keys](#keys) · [Your data](#your-data) · [Contributing](#contributing)
 
 <img src="docs/demo.gif" alt="Opening a book from the shelf, highlighting a sentence with the mouse, looking at the contents, trying a font in the settings and changing the theme">
 
@@ -70,7 +70,24 @@ Drag over a passage, or press <kbd>v</kbd> to select a sentence. What you can do
 - [Explanations and translations](docs/claude.png) of a passage by Claude Code, Codex or OpenCode
 - Interface in English, Portuguese and Spanish
 
+## Is it for you?
+
+folha is for reading books at your computer, one page at a time, and coming back to them later. The shelf shows where you are in each book, every screen works from the keyboard, and your highlights, notes and reading time stay in plain files on your disk.
+
+It opens EPUB and nothing else, and it doesn't sync between computers. If you also read PDFs, Kindle files or comics, [Foliate](https://johnfactotum.github.io/foliate/) opens those and is a very good reader. Your books stay in a normal folder, so you can use both.
+
 ## Install
+
+### Arch and Omarchy
+
+On an up-to-date system:
+
+```sh
+curl -LO https://github.com/PMota173/folha/releases/latest/download/folha-x86_64.pkg.tar.zst
+sudo pacman -U folha-x86_64.pkg.tar.zst
+```
+
+It doesn't update by itself: to update, download the new file and install it again. If you had built folha from the source, delete `~/.local/bin/folha` and `~/.local/share/applications/io.github.pmota173.folha.desktop`, or the old one keeps opening.
 
 ### Flatpak
 
