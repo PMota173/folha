@@ -841,11 +841,12 @@ impl App {
     pub fn show_home(self: &Rc<Self>) {
         self.show("home", "folha");
         // The book just closed is the one in hand now.
-        if self.close_book() {
-            self.home.reset();
-        }
+        let read = self.close_book();
+        read.iter().for_each(|path| self.home.reset(path));
         self.refresh();
         self.home.focus();
+        // The shelf stays as it was if nothing was read.
+        read.inspect(|path| self.home.hold(path));
     }
 
     fn show_library(self: &Rc<Self>) {
@@ -871,14 +872,14 @@ impl App {
         }
     }
 
-    /// Whether there was one open.
-    fn close_book(&self) -> bool {
+    /// Where it is, if there was one open.
+    fn close_book(&self) -> Option<PathBuf> {
         let reader = self.reader.take();
         if let Some(reader) = &reader {
             reader.close_visit();
             self.stack.remove(&reader.widget);
         }
-        reader.is_some()
+        reader.map(|reader| reader.path.clone())
     }
 
     pub fn read(self: &Rc<Self>, path: &Path) {
