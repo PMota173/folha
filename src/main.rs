@@ -58,21 +58,40 @@ fn follow_theme(gtk_app: &gtk::Application, current: Rc<RefCell<Option<Rc<App>>>
             }
         });
     });
-    let (flags, never) = (gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE);
     let monitors = [
-        gio::File::for_path(theme::dir()).monitor_directory(flags, never),
-        gio::File::for_path(theme::own()).monitor_file(flags, never),
+        watch_omarchy(gio::File::for_path(theme::omarchy()), changed.clone()),
+        watch_file(&gio::File::for_path(theme::own()), changed.clone()),
     ];
-    let monitors: Vec<_> = monitors.into_iter().flatten().collect();
-    for monitor in &monitors {
-        let changed = changed.clone();
-        monitor.connect_changed(move |_, _, _, _| changed());
-    }
     glib::spawn_future_local(follow_system(changed));
     // The monitors stop when dropped, so they live as long as the app.
-    gtk_app.connect_shutdown(move |_| monitors.iter().for_each(|monitor| {
+    gtk_app.connect_shutdown(move |_| monitors.iter().flatten().for_each(|monitor| {
         monitor.cancel();
     }));
+}
+
+fn watch_file(file: &gio::File, changed: Rc<impl Fn() + 'static>) -> Option<gio::FileMonitor> {
+    let monitor = file.monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE).ok()?;
+    monitor.connect_changed(move |_, _, _, _| changed());
+    Some(monitor)
+}
+
+/// An edit changes colors.toml. A switch replaces its whole folder, so watch the new file too.
+fn watch_omarchy(colors: gio::File, changed: Rc<impl Fn() + 'static>) -> Option<gio::FileMonitor> {
+    let folder = colors.parent()?;
+    let current = folder.parent()?.monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE).ok()?;
+    let palette = Cell::new(watch_file(&colors, changed.clone()));
+    current.connect_changed(move |_, file, _, event| {
+        if !file.equal(&folder) {
+            return;
+        }
+        match event {
+            gio::FileMonitorEvent::Created => palette.set(watch_file(&colors, changed.clone())),
+            gio::FileMonitorEvent::Deleted => palette.set(None),
+            _ => return,
+        }
+        changed();
+    });
+    Some(current)
 }
 
 /// Asks the desktop whether it is in dark mode, and hears when that changes. GNOME, KDE and others answer.
@@ -159,4 +178,39 @@ fn main() -> glib::ExitCode {
         }
     });
     gtk_app.run()
+}
+
+#[test]
+fn follows_omarchy_color_edits_across_theme_switches() {
+    use std::fs;
+
+    let current = glib::mkdtemp(std::env::temp_dir().join("folha-XXXXXX")).unwrap();
+    let (folder, next) = (current.join("theme"), current.join("next-theme"));
+    let colors = folder.join("colors.toml");
+    fs::create_dir(&folder).unwrap();
+    fs::write(&colors, "background = '#112233'").unwrap();
+    glib::MainContext::new().block_on(async {
+        let heard = Rc::new(Cell::new(false));
+        let signal = heard.clone();
+        let _watch = watch_omarchy(gio::File::for_path(&colors), Rc::new(move || signal.set(true))).unwrap();
+        let check = || async {
+            for _ in 0..100 {
+                glib::timeout_future(Duration::from_millis(10)).await;
+                if heard.replace(false) {
+                    return;
+                }
+            }
+            panic!("missed a change to the theme");
+        };
+        fs::write(&colors, "background = '#334455'").unwrap();
+        check().await;
+        fs::create_dir(&next).unwrap();
+        fs::write(next.join("colors.toml"), "background = '#556677'").unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        fs::rename(&next, &folder).unwrap();
+        check().await;
+        fs::write(&colors, "background = '#778899'").unwrap();
+        check().await;
+    });
+    fs::remove_dir_all(current).unwrap();
 }
