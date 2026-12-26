@@ -27,7 +27,7 @@ static DARK: AtomicBool = AtomicBool::new(false);
 thread_local! {
     static STYLE: gtk::CssProvider = {
         let style = gtk::CssProvider::new();
-        // Above the user's gtk.css, where Omarchy asks for a blur that terminals don't have.
+        // Above the user's gtk.css, so that its rules don't change the paper and the ink.
         if let Some(display) = gdk::Display::default() {
             gtk::style_context_add_provider_for_display(&display, &style, gtk::STYLE_PROVIDER_PRIORITY_USER + 1);
         }

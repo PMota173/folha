@@ -1,7 +1,7 @@
 /* One ink on one paper, like a typed page. The strength of the ink is the only variation. */
 
 window {
-  background: var(--bg); color: var(--fg); backdrop-filter: none;
+  background: var(--bg); color: var(--fg);
   font-family: "Courier Prime", monospace; font-size: 1.1em;
 }
 
