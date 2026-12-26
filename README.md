@@ -187,6 +187,10 @@ There is no account and no telemetry. folha goes online only when you save an ar
 
 The app is Rust and GTK, with some JavaScript for the pages. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains how to report a problem, build folha and test a change.
 
+## Support
+
+folha is free. If you read with it and want to help me spend more time on it, you can [sponsor it on GitHub](https://github.com/sponsors/PMota173).
+
 ## Credits
 
 - Inspired by [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader), a firmware for small e-ink readers.

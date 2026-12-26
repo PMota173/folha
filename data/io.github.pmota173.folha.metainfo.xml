@@ -21,6 +21,7 @@
   <launchable type="desktop-id">io.github.pmota173.folha.desktop</launchable>
   <url type="homepage">https://github.com/PMota173/folha</url>
   <url type="bugtracker">https://github.com/PMota173/folha/issues</url>
+  <url type="donation">https://github.com/sponsors/PMota173</url>
   <url type="vcs-browser">https://github.com/PMota173/folha</url>
   <screenshots>
     <screenshot type="default">
