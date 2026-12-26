@@ -53,6 +53,7 @@ fn in_english(code: &str) -> &'static str {
         "fr" => "French",
         "de" => "German",
         "it" => "Italian",
+        "vi" => "Vietnamese",
         _ => "English",
     }
 }
@@ -238,7 +239,7 @@ mod tests {
 
     #[test]
     fn speaks_the_language_the_app_is_not_in() {
-        assert_eq!(["fr", "de", "it"].map(spoken), ["French", "German", "Italian"]);
+        assert_eq!(["fr", "de", "it", "vi"].map(spoken), ["French", "German", "Italian", "Vietnamese"]);
         // The tests run with the app in English.
         assert_eq!(["en", "pt", "es"].map(spoken), ["English"; 3]);
     }

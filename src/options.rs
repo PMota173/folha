@@ -293,7 +293,9 @@ impl Options {
             }
             settings::TRANSLATION_ROW | settings::DICTIONARIES => {
                 let y = 26.0 + write("left", 26.0, 34.0, true) + 10.0;
-                write(MEANINGS[settings.chosen(settings::TRANSLATION_ROW)], y, 18.0, false);
+                let chosen = settings.chosen(settings::TRANSLATION_ROW);
+                let none = || t!("There is no offline dictionary for {}.", settings.rows().nth(settings::TRANSLATION_ROW - 1).map_or("", |(_, name)| name));
+                write(&MEANINGS.get(chosen).map_or_else(none, |meaning| (*meaning).into()), y, 18.0, false);
             }
             settings::ASSISTANT => {
                 let mut y = 26.0;
@@ -364,7 +366,7 @@ fn control(id: usize, control: Control) -> gtk::Widget {
     }
 }
 
-/// "left" in each language of `translation`, as a dictionary explains it.
+/// "left" in each language of `translation`, as a dictionary explains it. The last ones have no dictionary.
 const MEANINGS: [&str; 6] = [
     "on the side of the heart; also “went away”",
     "esquerdo; também “saiu, deixou”",

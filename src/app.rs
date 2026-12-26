@@ -1125,6 +1125,8 @@ impl App {
         let here: Vec<_> = dictionary::ALL.iter().filter(|dictionary| dictionary.is_here()).map(|dictionary| settings::language_name(dictionary.code)).collect();
         opens(settings::BOOKS, tr("Books folder"), library::tilde(&library::folder()));
         opens(settings::NOTES, tr("Notes folder"), notes::folder().map_or_else(|| tr("not chosen yet").into(), |folder| library::tilde(&folder)));
+        let none = dictionary::missing().map(|language| t!("none for {}", language));
+        let here = here.into_iter().map(String::from).chain(none).collect::<Vec<_>>();
         opens(settings::DICTIONARIES, tr("Dictionaries"), if here.is_empty() { tr("none yet").into() } else { here.join(" · ") });
         opens(settings::QUESTIONS, tr("Questions"), if questions.is_empty() { tr("none, one free field").into() } else { questions.join(" · ") });
         opens(settings::WELCOME, tr("First steps"), tr("see them again").into());

@@ -67,7 +67,7 @@ Drag over a passage, or press <kbd>v</kbd> to select a sentence. What you can do
 - Chapter summaries, with your own questions if you want them
 - Web articles saved as EPUB
 - Offline dictionaries from English to Portuguese, Spanish, French, German and Italian
-- [Explanations and translations](docs/claude.png) of a passage by Claude Code, Codex or OpenCode
+- [Explanations and translations](docs/claude.png) of a passage by Claude Code, Codex or OpenCode, in the languages of the dictionaries, English or Vietnamese
 - Interface in English, Portuguese and Spanish
 
 ## Install

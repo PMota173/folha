@@ -276,6 +276,8 @@
     ["Translate to", "Traduzir para", "Traducir a"],
     ["Dictionaries", "Dicionários", "Diccionarios"],
     ["none yet", "nenhum ainda", "ninguno todavía"],
+    ["none for {}", "nenhum para {}", "ninguno para {}"],
+    ["There is no offline dictionary for {}.", "Não há dicionário sem internet para {}.", "No hay diccionario sin internet para {}."],
     ["Dictionaries from English", "Dicionários do inglês", "Diccionarios del inglés"],
     ["{} MB · {} thousand words", "{} MB · {} mil palavras", "{} MB · {} mil palabras"],
     ["downloading, {}%", "baixando, {}%", "descargando, {}%"],

@@ -58,11 +58,11 @@ const CHOICES: [Choice; 12] = [
     Choice { key: "vim", name: "Vim mode", options: &[("off", ""), ("on", "")], default: 0 },
     // In the order of the words in `lang`.
     Choice { key: "language", name: "Language", options: &[("English", ""), ("Português", ""), ("Español", "")], default: 0 },
-    // For the dictionary and the AI. The codes are the dictionaries'.
+    // For the dictionary and the AI. The codes are the dictionaries', but not every language has one.
     Choice {
         key: "translation",
         name: "Translate to",
-        options: &[("English", "en"), ("Português", "pt"), ("Español", "es"), ("Français", "fr"), ("Deutsch", "de"), ("Italiano", "it")],
+        options: &[("English", "en"), ("Português", "pt"), ("Español", "es"), ("Français", "fr"), ("Deutsch", "de"), ("Italiano", "it"), ("Tiếng Việt", "vi")],
         default: 0,
     },
     // See `wants_summary` in `reader.rs`.
@@ -303,6 +303,12 @@ mod tests {
         assert_eq!(rows, (0..=SET_UP).collect::<Vec<_>>());
         let named = [(SIZE_ROW, "Size"), (LEADING_ROW, "Line spacing"), (PAGES_ROW, "Pages"), (FIGURES_ROW, "Figures"), (VIM_ROW, "Vim mode"), (SUMMARY_ROW, "Summary")];
         assert!(named.iter().all(|(row, name)| CHOICES[row - 1].name == *name));
+    }
+
+    #[test]
+    fn saved_translations_keep_their_place() {
+        let codes = CHOICES[TRANSLATION].options.iter().map(|(_, code)| *code).collect::<Vec<_>>();
+        assert_eq!(codes, ["en", "pt", "es", "fr", "de", "it", "vi"]);
     }
 
     #[test]
