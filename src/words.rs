@@ -360,7 +360,7 @@
     ["The keys that work on the page, under it.", "As teclas que funcionam na página, embaixo dela.", "Las teclas que funcionan en la página, debajo de ella."],
     ["h j k l work as arrows in the whole app. The arrows still work.", "h j k l funcionam como setas no app inteiro. As setas continuam funcionando.", "h j k l funcionan como flechas en toda la app. Las flechas siguen funcionando."],
     ["The language of the app.", "A língua do app.", "El idioma de la app."],
-    ["For the dictionary and for what the AI translates.", "Para o dicionário e para o que a IA traduz.", "Para el diccionario y para lo que traduce la IA."],
+    ["For the dictionary and the AI. If the app isn't in this language, the AI also explains in it.", "Para o dicionário e para a IA. Se o app não estiver nesta língua, a IA também explica nela.", "Para el diccionario y para la IA. Si la app no está en este idioma, la IA también explica en él."],
     ["Whether it opens by itself when a chapter ends.", "Se ele abre sozinho quando um capítulo acaba.", "Si se abre solo cuando termina un capítulo."],
     ["Where folha looks for books, and keeps the ones you drop on it.", "Onde o folha procura livros e guarda os que você arrasta para ele.", "Donde folha busca libros y guarda los que arrastras."],
     ["Highlights and summaries go here, in one Markdown file for each book.", "Os destaques e resumos vão para cá, em um arquivo Markdown por livro.", "Los destacados y resúmenes van aquí, en un archivo Markdown por libro."],

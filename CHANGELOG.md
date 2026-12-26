@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- If the app isn't in the language you translate to (French, German or Italian), the AI also explains, gives examples and talks about the settings in it.
+
 ## 0.2.2
 
 - While you choose a passage with the keys, what you can do with it is in the bar below. The menu that covered the next lines now shows only for the mouse.
