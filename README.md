@@ -19,7 +19,7 @@ folha is an EPUB reader with the look of an e-ink screen. Use it with the keyboa
 
 folha borrows its look from the firmware people write for small e-ink readers, like CrossPoint and CrossInk. Shades of gray become patterns of dots, on the covers as well as in the interface.
 
-The home screen is a shelf with your books on it. Longer books have thicker spines, and a ribbon shows how far you have read. <kbd>enter</kbd> opens the book on the page where you stopped. The books you read last come first; <kbd>tab</kbd> puts the ones you added last first, and then shuffles them all.
+The home screen is a shelf with your books on it. Longer books have thicker spines, and a ribbon shows how far you have read. <kbd>enter</kbd> opens the book on the page where you stopped.
 
 ## Features
 
@@ -61,6 +61,7 @@ Drag over a passage, or press <kbd>v</kbd> to select a sentence. What you can do
 ### Other features
 
 - Search in the library and inside a book
+- The library by title, recently added, recently read or shuffled
 - Footnotes that open below the page
 - One page or two side by side
 - Font, size, margin and line spacing settings
@@ -166,7 +167,7 @@ Every screen shows its keys at the bottom, and you can click them too. While rea
 | <kbd>r</kbd> | summary of the chapter |
 | <kbd>s</kbd> | reading time |
 | <kbd>a</kbd> | settings |
-| <kbd>tab</kbd> | another order for the shelf at home; the bar of keys while reading, if you hid it in the settings |
+| <kbd>tab</kbd> | another order for the library; while reading, the bar of keys if you hid it in the settings |
 | <kbd>z</kbd> | hide or show the footer |
 | <kbd>esc</kbd> | back home |
 

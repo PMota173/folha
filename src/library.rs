@@ -147,17 +147,25 @@ pub fn scan(root: &Path, state: &State) -> Vec<Entry> {
     entries
 }
 
-/// The orders of the home's shelf.
+/// Books for the home screen: the last ones read, then those never opened.
+pub fn recent(entries: &[Entry]) -> Vec<Entry> {
+    let mut books: Vec<_> = entries.iter().filter(|e| e.error.is_none()).cloned().collect();
+    books.sort_by_key(|e| (e.percent.is_none(), std::cmp::Reverse(e.at)));
+    books
+}
+
+/// The orders of the library.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Order {
-    /// The last ones read, then those never opened.
-    Read,
+    /// By shelf too, as `scan` leaves them. The others mix the shelves.
+    Title,
     Added,
+    Read,
     Shuffled,
 }
 
 impl Order {
-    const ALL: [Order; 3] = [Order::Read, Order::Added, Order::Shuffled];
+    const ALL: [Order; 4] = [Order::Title, Order::Added, Order::Read, Order::Shuffled];
 
     /// The one some steps away, going around.
     pub fn moved(self, step: isize) -> Self {
@@ -166,20 +174,23 @@ impl Order {
 
     pub fn name(self) -> &'static str {
         match self {
-            Order::Read => tr("recently read"),
+            Order::Title => tr("by title"),
             Order::Added => tr("recently added"),
+            Order::Read => tr("recently read"),
             Order::Shuffled => tr("shuffled"),
         }
     }
 }
 
-/// Books for the home screen. The same `chance` always shuffles them the same way, and a new book leaves the others in order.
+/// What `scan` found in another order. The same `chance` always shuffles the same way.
 pub fn ordered(entries: &[Entry], order: Order, chance: &RandomState) -> Vec<Entry> {
-    let mut books: Vec<_> = entries.iter().filter(|e| e.error.is_none()).cloned().collect();
+    let mut books = entries.to_vec();
     match order {
-        Order::Read => books.sort_by_key(|e| (e.percent.is_none(), std::cmp::Reverse(e.at))),
+        Order::Title => {}
         Order::Added => books.sort_by_key(|e| std::cmp::Reverse(e.added)),
-        Order::Shuffled => books.sort_by_cached_key(|e| chance.hash_one(&e.path)),
+        Order::Read => books.sort_by_key(|e| (e.percent.is_none(), std::cmp::Reverse(e.at))),
+        // Nobody wants to rediscover a file that doesn't open.
+        Order::Shuffled => books.sort_by_cached_key(|e| (e.error.is_some(), chance.hash_one(&e.path))),
     }
     books
 }
@@ -207,8 +218,9 @@ mod tests {
         assert_eq!(seen, [("", "ruim.epub"), ("in other folders", "Livro"), ("redes/tcp", "Livro")]);
         assert!(entries[0].error.is_some());
         assert_eq!(entries[2].percent, Some(30.0));
-        assert_eq!(ordered(&entries, Order::Read, &RandomState::new()).len(), 2);
+        assert_eq!(recent(&entries).len(), 2);
         assert!(entries.iter().all(|e| e.added > SystemTime::UNIX_EPOCH));
+        assert!(ordered(&entries, Order::Shuffled, &RandomState::new())[2].error.is_some());
 
         let shelf = root.join("novos");
         let (title, path, new) = add(&shelf, &book, &entries).unwrap();
@@ -227,33 +239,34 @@ mod tests {
         }
     }
 
-    fn titles(books: &[Entry], order: Order, chance: &RandomState) -> Vec<String> {
-        ordered(books, order, chance).into_iter().map(|e| e.title).collect()
+    fn titles(books: Vec<Entry>) -> Vec<String> {
+        books.into_iter().map(|e| e.title).collect()
     }
 
     #[test]
     fn puts_the_last_read_or_the_last_added_first() {
         let books = [book("novo", None, 0, 2), book("antigo", Some(1.0), 10, 3), book("atual", Some(5.0), 20, 1)];
-        let chance = RandomState::new();
-        assert_eq!(titles(&books, Order::Read, &chance), ["atual", "antigo", "novo"]);
-        assert_eq!(titles(&books, Order::Added, &chance), ["antigo", "novo", "atual"]);
+        let by = |order| titles(ordered(&books, order, &RandomState::new()));
+        assert_eq!(titles(recent(&books)), ["atual", "antigo", "novo"]);
+        assert_eq!(by(Order::Read), ["atual", "antigo", "novo"]);
+        assert_eq!(by(Order::Added), ["antigo", "novo", "atual"]);
+        assert_eq!(by(Order::Title), ["novo", "antigo", "atual"]);
     }
 
     #[test]
-    fn a_shuffle_lasts_even_with_more_books_or_after_reading() {
+    fn a_shuffle_lasts_until_the_next_one() {
         let mut books: Vec<_> = (0..50).map(|i| book(&i.to_string(), None, 0, 0)).collect();
+        let shuffled = |books: &[Entry], chance: &RandomState| titles(ordered(books, Order::Shuffled, chance));
         let chance = RandomState::new();
-        let before = titles(&books, Order::Shuffled, &chance);
-        assert_ne!(before, titles(&books, Order::Shuffled, &RandomState::new()));
+        let before = shuffled(&books, &chance);
+        assert_ne!(before, shuffled(&books, &RandomState::new()));
         books[7].percent = Some(3.0);
-        books.insert(0, book("novo", None, 0, 9));
-        let after = titles(&books, Order::Shuffled, &chance);
-        assert_eq!(after.into_iter().filter(|title| title != "novo").collect::<Vec<_>>(), before);
+        assert_eq!(before, shuffled(&books, &chance));
     }
 
     #[test]
     fn the_orders_go_around_both_ways() {
-        assert_eq!([1, 2, 3].map(|step| Order::Read.moved(step)), [Order::Added, Order::Shuffled, Order::Read]);
-        assert_eq!(Order::Read.moved(-1), Order::Shuffled);
+        assert_eq!([1, 2, 3, 4].map(|step| Order::Title.moved(step)), [Order::Added, Order::Read, Order::Shuffled, Order::Title]);
+        assert_eq!(Order::Title.moved(-1), Order::Shuffled);
     }
 }

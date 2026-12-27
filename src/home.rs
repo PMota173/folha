@@ -1,6 +1,6 @@
 //! The home: the shelf, what is known about the thing in hand, and the drawers.
 
-use std::{cell::{Cell, RefCell}, collections::{HashMap, HashSet}, hash::RandomState, path::{Path, PathBuf}, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::HashMap, path::{Path, PathBuf}, rc::Rc};
 
 use gtk4::{self as gtk, gdk, glib, prelude::*};
 
@@ -8,7 +8,7 @@ use crate::{
     lang::{self, tr},
     app::shelf_name,
     epub::{self, Epub},
-    library::{self, Entry, Order},
+    library::{self, Entry},
     panel::{self, label, named},
     pen::{Canvas, Pen},
     poster::plural,
@@ -77,8 +77,6 @@ struct Drawer {
 pub struct Home {
     pub widget: gtk::Box,
     date: gtk::Label,
-    /// Name of the shelf's order.
-    order_name: gtk::Label,
     shelf: Rc<Shelf>,
     empty: gtk::Label,
     title: gtk::Label,
@@ -98,11 +96,6 @@ pub struct Home {
     /// Chapters of the books already looked at.
     chapters: RefCell<HashMap<PathBuf, Rc<Vec<Block>>>>,
     items: RefCell<Vec<Item>>,
-    order: Cell<Order>,
-    /// Shuffles the shelf in one way until folha closes.
-    chance: RandomState,
-    /// The book in hand in each order.
-    held: RefCell<[Option<PathBuf>; 3]>,
     act: Box<dyn Fn(Act)>,
 }
 
@@ -127,10 +120,7 @@ impl Home {
             line
         };
         let date = label("", "dim");
-        let (name, order_name) = (label("folha", "name"), label("", "dim"));
-        let top = line("top", &order_name, &date);
-        top.prepend(&name);
-        widget.append(&top);
+        widget.append(&line("top", &label("folha", "name"), &date));
         let shelf = Shelf::new();
         widget.append(&shelf.widget);
         let empty = gtk::Label::builder()
@@ -180,15 +170,12 @@ impl Home {
         widget.append(&hint);
 
         let home = Rc::new(Home {
-            widget, date, order_name, shelf, empty, title, right, under, under_right, more, ruler, text, hint, drawers, article,
+            widget, date, shelf, empty, title, right, under, under_right, more, ruler, text, hint, drawers, article,
             drawer: Cell::new(0),
             in_drawers: Cell::new(false),
             facts: RefCell::default(),
             chapters: RefCell::default(),
             items: RefCell::default(),
-            order: Cell::new(Order::Read),
-            chance: RandomState::new(),
-            held: RefCell::default(),
             act: Box::new(act),
         });
         let weak = Rc::downgrade(&home);
@@ -229,6 +216,18 @@ impl Home {
     /// Forgets the covers too, when `again`.
     pub fn fill(self: &Rc<Self>, facts: Facts, again: bool) {
         self.date.set_text(&today());
+        let path_is_article = |path: &Path| {
+            facts.entries.iter().zip(&facts.is_article).any(|(entry, article)| *article && entry.path == path)
+        };
+        let item = |entry: Entry| Item {
+            article: path_is_article(&entry.path),
+            title: entry.title, author: entry.author, path: entry.path, key: entry.key,
+            percent: entry.percent, size: entry.size,
+        };
+        let mut items: Vec<_> = library::recent(&facts.entries).into_iter().map(item).collect();
+        // Books on the shelf, articles in their box after them.
+        items.sort_by_key(|item| item.article);
+
         let (books, articles) = (facts.entries.iter().zip(&facts.is_article)).fold((0, 0), |(books, articles), (_, article)| {
             if *article { (books, articles + 1) } else { (books + 1, articles) }
         });
@@ -247,18 +246,14 @@ impl Home {
             drawer.detail.set_text(detail);
         }
         self.empty.set_text(&t!("Drop .epub files here, or put them in {}.", library::tilde(&library::folder())));
-        self.facts.replace(facts);
-        let items = self.items_in(self.order.get());
         self.empty.set_visible(items.is_empty());
-        self.order_name.set_text(if items.is_empty() { "" } else { self.order.get().name() });
+        self.facts.replace(facts);
         if again || *self.items.borrow() != items {
             self.items.replace(items.clone());
             self.chapters.take();
-            let front = self.front();
             let (weak, other) = (Rc::downgrade(self), Rc::downgrade(self));
             self.shelf.fill(
                 items,
-                front,
                 move |i| {
                     let Some(home) = weak.upgrade() else { return };
                     home.in_drawers.set(false);
@@ -270,49 +265,9 @@ impl Home {
             );
             // Without the focus, as in a window opened behind another, nobody would say what is in hand.
             if !self.in_drawers.get() {
-                self.about_volume(front);
+                self.about_volume(0);
             }
         }
-    }
-
-    /// What goes on the shelf: the books in some order, and the articles in their box after them.
-    fn items_in(&self, order: Order) -> Vec<Item> {
-        let facts = self.facts.borrow();
-        let articles: HashSet<_> = facts.entries.iter().zip(&facts.is_article).filter(|(_, article)| **article).map(|(entry, _)| &entry.path).collect();
-        let item = |entry: Entry| Item {
-            article: articles.contains(&entry.path),
-            title: entry.title, author: entry.author, path: entry.path, key: entry.key,
-            percent: entry.percent, size: entry.size,
-        };
-        let mut items: Vec<_> = library::ordered(&facts.entries, order, &self.chance).into_iter().map(item).collect();
-        items.sort_by_key(|item| item.article);
-        items
-    }
-
-    /// Where the book in hand is in this order, or the first one if it is gone.
-    fn front(&self) -> usize {
-        let held = &self.held.borrow()[self.order.get() as usize];
-        self.items.borrow().iter().position(|item| Some(&item.path) == held.as_ref()).unwrap_or(0)
-    }
-
-    /// Puts the shelf in the order some steps away; false if there is nothing on it.
-    fn change_order(&self, step: isize) -> bool {
-        let order = self.order.get().moved(step);
-        let items = self.items_in(order);
-        if items.is_empty() {
-            return false;
-        }
-        self.order.set(order);
-        self.order_name.set_text(order.name());
-        let places: HashMap<_, _> = items.iter().enumerate().map(|(i, item)| (item.path.clone(), i)).collect();
-        self.items.replace(items);
-        let front = self.front();
-        self.shelf.arrange(|item| places.get(&item.path).copied(), front);
-        // From the drawers too: the eyes go to the books that moved.
-        self.in_drawers.set(false);
-        self.about_volume(front);
-        self.shelf.focus(0);
-        true
     }
 
     pub fn focus(&self) {
@@ -335,12 +290,9 @@ impl Home {
         self.shelf.arrive();
     }
 
-    /// Back to the books, on the one just read. It is the first of the last read, wherever it was opened from.
-    pub fn reset(&self, path: &Path) {
+    /// Back to the books, on the last one read.
+    pub fn reset(&self) {
         self.in_drawers.set(false);
-        let mut held = self.held.borrow_mut();
-        held[Order::Read as usize] = None;
-        held[self.order.get() as usize] = Some(path.to_owned());
     }
 
     /// The book's chapters, to draw it to scale.
@@ -369,12 +321,11 @@ impl Home {
     }
 
     pub fn sample(&self) -> Sample {
-        // The last one read, whatever the shelf's order is.
-        let Some(item) = self.items_in(Order::Read).into_iter().next().filter(|item| !item.article) else { return Sample::default() };
-        let (shelf, path) = (self.shelf.clone(), item.path.clone());
+        let Some(item) = self.shelf.item(0).filter(|item| !item.article) else { return Sample::default() };
+        let shelf = self.shelf.clone();
         Sample {
             title: item.title, percent: item.percent.unwrap_or(0.0), blocks: self.chapters(&item.path), path: Some(item.path),
-            shelf: Box::new(move |pen, cover, width, height| shelf.draw_in(pen, &path, cover, width, height)),
+            shelf: Box::new(move |pen, cover, width, height| shelf.draw_in(pen, cover, width, height)),
         }
     }
 
@@ -383,7 +334,7 @@ impl Home {
         (self.act)(Act::Read(item.path));
     }
 
-    /// Moves between volumes and drawers, and changes the shelf's order; false if the key does something else.
+    /// Moves between volumes and drawers; false if the key does something else.
     pub fn key(&self, key: gdk::Key) -> bool {
         use gdk::Key;
         let step = match key {
@@ -397,8 +348,6 @@ impl Home {
                 self.shelf.focus(0);
                 return true;
             }
-            Key::Tab => return self.change_order(1),
-            Key::ISO_Left_Tab => return self.change_order(-1),
             _ => return false,
         };
         if self.shelf.has_focus() {
@@ -436,8 +385,7 @@ impl Home {
 
     fn about_volume(&self, i: usize) {
         let Some(item) = self.shelf.item(i) else { return };
-        self.held.borrow_mut()[self.order.get() as usize] = Some(item.path.clone());
-        self.set_hint(&t!("enter opens · tab {} · ← → books · ↓ drawers · q quits", self.order.get().moved(1).name()));
+        self.set_hint(tr("enter opens · ← → books · ↓ drawers · q quits"));
         let facts = self.facts.borrow();
         let blocks = self.chapters(&item.path);
         let percent = item.percent.unwrap_or(0.0);

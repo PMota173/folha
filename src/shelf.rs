@@ -34,7 +34,7 @@ pub struct Volume {
     pub item: Item,
     pub button: gtk::Button,
     canvas: Canvas,
-    coat: Cell<usize>,
+    coat: usize,
     /// Share of the shelf's height it takes.
     tall: f32,
     thick: f32,
@@ -96,24 +96,23 @@ fn thickness(size: u64) -> f32 {
     46.0 + 94.0 * (size as f32 / 3_000_000.0).min(1.0).powf(0.6)
 }
 
-/// Neighbors with the same coat would look like one thick book.
-fn coat(title: &str, before: Option<usize>) -> usize {
-    let coat = hash(title) % COATS.len();
-    if before.is_some_and(|before| COATS[before] == COATS[coat]) { (coat + 1) % COATS.len() } else { coat }
-}
-
 impl Volume {
     fn new(item: Item, before: Option<usize>) -> Rc<Self> {
+        let hash = hash(&item.title);
+        let mut coat = hash % COATS.len();
+        // Neighbors with the same coat would look like one thick book.
+        if before.is_some_and(|before| COATS[before] == COATS[coat]) {
+            coat = (coat + 1) % COATS.len();
+        }
         let canvas = Canvas::new(10, 10);
         canvas.set_valign(gtk::Align::End);
         let button = gtk::Button::builder().child(&canvas).valign(gtk::Align::End).css_classes(["volume"]).build();
         button.update_property(&[gtk::accessible::Property::Label(&item.title)]);
-        let step = (hash(&item.title) / 7 % 5) as f32;
+        let step = (hash / 7 % 5) as f32;
         let volume = Rc::new(Volume {
             tall: if item.article { 0.7 + 0.045 * step } else { 0.86 + 0.035 * step },
             thick: if item.article { 32.0 } else { thickness(item.size) },
-            coat: Cell::new(coat(&item.title, before)),
-            item, button, canvas,
+            coat, item, button, canvas,
             height: Cell::new(0.0),
             open: Cell::new(0.0),
             target: Cell::new(0.0),
@@ -192,16 +191,6 @@ impl Volume {
         });
     }
 
-    /// The same as `turn`, at once.
-    fn set_open(&self, open: bool) {
-        if !self.item.article {
-            let open = if open { 1.0 } else { 0.0 };
-            self.target.set(open);
-            self.open.set(open);
-            self.fit();
-        }
-    }
-
     /// Turns to show the cover or the spine.
     fn turn(self: &Rc<Self>, open: bool, moved: impl Fn() + 'static) {
         if self.item.article {
@@ -268,7 +257,7 @@ impl Volume {
         // In a low window the title takes the place of the bands at the foot.
         let low = tall < 250.0;
         pen.fill(0.0, top, wide, tall, &pen.paper);
-        COATS[self.coat.get()].inspect(|coat| pen.pattern(*coat, 0.0, top, wide, tall));
+        COATS[self.coat].inspect(|coat| pen.pattern(*coat, 0.0, top, wide, tall));
         pen.frame(0.0, top, wide, tall, if focused { 4.0 } else { 2.0 });
         let bands = [(16.0, 2.0), (22.0, 1.0), (tall - 46.0, 1.0), (tall - 41.0, 2.0)];
         for (y, line) in bands.into_iter().take(if low { 2 } else { 4 }) {
@@ -283,7 +272,7 @@ impl Volume {
             let (long, across) = title.pixel_size();
             let (long, across) = (long as f32, across as f32);
             let (x, y) = ((wide - ribbon) / 2.0, top + 42.0);
-            if COATS[self.coat.get()].is_some() {
+            if COATS[self.coat].is_some() {
                 pen.fill(x - across / 2.0 - 4.0, y - 9.0, across + 8.0, long + 18.0, &pen.paper);
                 pen.frame(x - across / 2.0 - 4.0, y - 9.0, across + 8.0, long + 18.0, 1.0);
             }
@@ -423,26 +412,23 @@ impl Shelf {
     }
 
     /// `chosen` hears of each volume that gets the focus, and `opened` of the ones to open.
-    pub fn fill(self: &Rc<Self>, items: Vec<Item>, front: usize, chosen: impl Fn(usize) + Clone + 'static, opened: impl Fn(usize) + Clone + 'static) {
+    pub fn fill(self: &Rc<Self>, items: Vec<Item>, chosen: impl Fn(usize) + Clone + 'static, opened: impl Fn(usize) + Clone + 'static) {
         while let Some(child) = self.row.first_child() {
             child.unparent();
         }
         let articles = gtk::Box::builder().css_classes(["articles"]).build();
         let mut volumes: Vec<Rc<Volume>> = vec![];
         for item in items {
-            let volume = Volume::new(item, volumes.last().map(|before| before.coat.get()));
+            let volume = Volume::new(item, volumes.last().map(|before| before.coat));
+            let i = volumes.len();
             let (weak, chosen, opened) = (Rc::downgrade(self), chosen.clone(), opened.clone());
             volume.button.connect_has_focus_notify(move |button| {
-                let Some(shelf) = weak.upgrade().filter(|_| button.has_focus()) else { return };
-                if let Some(i) = shelf.place(button) {
+                if let Some(shelf) = weak.upgrade().filter(|_| button.has_focus()) {
                     shelf.bring(i);
                     chosen(i);
                 }
             });
-            let weak = Rc::downgrade(self);
-            volume.button.connect_clicked(move |button| {
-                weak.upgrade().and_then(|shelf| shelf.place(button)).inspect(|i| opened(*i));
-            });
+            volume.button.connect_clicked(move |_| opened(i));
             if volume.item.article { articles.append(&volume.button) } else { self.row.append(&volume.button) }
             volumes.push(volume);
         }
@@ -468,60 +454,15 @@ impl Shelf {
             self.row.append(&holder);
         }
         self.volumes.replace(volumes);
-        self.front.set(front);
+        self.front.set(0);
         self.fit();
-        self.volumes.borrow().get(front).inspect(|front| {
-            front.load_cover_now();
-            front.set_open(true);
+        self.volumes.borrow().first().inspect(|first| {
+            first.load_cover_now();
+            first.target.set(1.0);
+            first.open.set(1.0);
+            first.fit();
         });
         self.scroll.hadjustment().set_value(0.0);
-        self.show_front_soon();
-    }
-
-    /// Puts the same volumes in another order, with their covers, and turns one to the front.
-    pub fn arrange<K: Ord>(self: &Rc<Self>, key: impl Fn(&Item) -> K, front: usize) {
-        self.volumes.borrow_mut().sort_by_cached_key(|volume| key(&volume.item));
-        let volumes = self.volumes.borrow().clone();
-        let mut before = None;
-        for (i, volume) in volumes.iter().enumerate() {
-            let coat = coat(&volume.item.title, before);
-            if volume.coat.replace(coat) != coat {
-                volume.canvas.queue_draw();
-            }
-            before = Some(coat);
-            if i != front && volume.target.get() > 0.0 {
-                volume.set_open(false);
-            }
-        }
-        // Each one to the start, from the last: the box of articles stays at the end.
-        for volume in volumes.iter().rev() {
-            volume.button.parent().and_downcast::<gtk::Box>().inspect(|row| row.reorder_child_after(&volume.button, gtk::Widget::NONE));
-        }
-        if let Some(volume) = volumes.get(front) {
-            // Without its cover yet, it turns when the cover arrives.
-            if volume.sought.get() > 0 {
-                volume.set_open(true);
-            }
-            self.front.set(front);
-            self.bring(front);
-        }
-        self.show_front_soon();
-    }
-
-    fn place(&self, button: &gtk::Button) -> Option<usize> {
-        self.volumes.borrow().iter().position(|volume| volume.button == *button)
-    }
-
-    /// Volumes that just moved only have a place after the next frame.
-    fn show_front_soon(self: &Rc<Self>) {
-        let (weak, frames) = (Rc::downgrade(self), Cell::new(0));
-        self.row.add_tick_callback(move |_, _| {
-            if frames.replace(frames.get() + 1) == 0 {
-                return glib::ControlFlow::Continue;
-            }
-            weak.upgrade().inspect(|shelf| shelf.show_front());
-            glib::ControlFlow::Break
-        });
     }
 
     /// Turns the book to the front, and the one that was there back.
@@ -553,12 +494,10 @@ impl Shelf {
         }
     }
 
-    /// The book at `path` and the first of the others in any colors, for a sample. The cover comes in black and white, with the theme to dye it.
-    pub fn draw_in(&self, pen: &Pen, path: &Path, cover: Option<(&gdk::Texture, &Theme)>, width: f32, height: f32) {
+    /// The first books in any colors, for a sample. The cover comes in black and white, with the theme to dye it.
+    pub fn draw_in(&self, pen: &Pen, cover: Option<(&gdk::Texture, &Theme)>, width: f32, height: f32) {
         let mut x = 0.0;
-        let volumes = self.volumes.borrow();
-        let (front, others): (Vec<_>, Vec<_>) = volumes.iter().filter(|volume| !volume.item.article).partition(|volume| volume.item.path == path);
-        for (i, volume) in front.into_iter().chain(others).enumerate() {
+        for (i, volume) in self.volumes.borrow().iter().filter(|volume| !volume.item.article).enumerate() {
             if x > width {
                 break;
             }

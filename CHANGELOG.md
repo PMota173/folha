@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- In the library, `tab` changes the order: by title, recently added, recently read or shuffled. `r` shuffles again.
+
 ## 0.2.2
 
 - While you choose a passage with the keys, what you can do with it is in the bar below. The menu that covered the next lines now shows only for the mouse.
