@@ -64,9 +64,9 @@ pub fn set_dark(dark: bool) {
     DARK.store(dark, Relaxed);
 }
 
-/// Omarchy replaces the `theme` folder in here on every switch.
-pub fn dir() -> PathBuf {
-    glib::home_dir().join(".local/state/omarchy/current")
+/// The colors in use, including any changes the reader made to an Omarchy theme.
+pub fn omarchy() -> PathBuf {
+    glib::home_dir().join(".local/state/omarchy/current/theme/colors.toml")
 }
 
 /// The reader's own theme, in the same two lines as Omarchy's.
@@ -77,7 +77,7 @@ pub fn own() -> PathBuf {
 /// Where the colors of the ones that aren't fixed come from.
 pub fn about(theme: usize) -> String {
     match theme {
-        AUTOMATIC if dir().join("theme/colors.toml").exists() => tr("follows your Omarchy theme").into(),
+        AUTOMATIC if omarchy().exists() => tr("follows your Omarchy theme").into(),
         AUTOMATIC => tr("follows the system's light or dark mode").into(),
         YOURS => t!("two colors of your choice, in {}", library::tilde(&own())),
         _ => String::new(),
@@ -123,7 +123,7 @@ impl Theme {
             let [background, foreground] = COLORS[theme - 1].map(str::to_owned);
             Theme { background, foreground }
         };
-        let automatic = || match fs::read_to_string(dir().join("theme/colors.toml")) {
+        let automatic = || match fs::read_to_string(omarchy()) {
             Ok(text) => Self::parse(&text, fixed(NIGHT)),
             Err(_) => fixed(if DARK.load(Relaxed) { NIGHT } else { PAPER }),
         };
