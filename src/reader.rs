@@ -129,6 +129,8 @@ pub struct Reader {
     chapter: Cell<usize>,
     /// Between asking for a chapter and hearing back from it.
     loading: Cell<bool>,
+    /// Where the web view finds this book. WebKit keeps pictures by address, and books repeat names like cover.jpg.
+    address: String,
     page: RefCell<Page>,
     marks: RefCell<Vec<Mark>>,
     /// Chapters and offsets to return to after a jump.
@@ -246,6 +248,7 @@ impl Reader {
             widget,
             chapter: Cell::new(0),
             loading: Cell::new(false),
+            address: format!("folha://book-{}", OPENED.replace(OPENED.get() + 1)),
             page: RefCell::default(),
             marks: RefCell::new(marks),
             trail: RefCell::default(),
@@ -347,7 +350,7 @@ impl Reader {
         self.chapter.set(chapter);
         self.loading.set(true);
         let path = glib::Uri::escape_string(&self.book.borrow().spine[chapter], Some("/"), false);
-        self.view.load_uri(&format!("folha://book/{path}{target}"));
+        self.view.load_uri(&format!("{}/{path}{target}", self.address));
     }
 
     fn run(&self, script: &str, done: impl FnOnce(Option<String>) + 'static) {
@@ -418,7 +421,7 @@ impl Reader {
             let links: Vec<(String, String, bool)> = links.and_then(|links| serde_json::from_str(&links).ok()).unwrap_or_default();
             let mut files = serde_json::Map::new();
             for (link, ..) in &links {
-                let Some(path) = link.strip_prefix("folha://book").map(|rest| rest.split('#').next().unwrap_or(rest)) else { continue };
+                let Some(path) = link.strip_prefix(&reader.address).map(|rest| rest.split('#').next().unwrap_or(rest)) else { continue };
                 if files.contains_key(path) || book_path(path) == reader.book.borrow().spine[reader.chapter.get()] {
                     continue;
                 }
@@ -1158,7 +1161,7 @@ impl Reader {
     }
 
     fn follow(&self, link: &str) {
-        if let Some(rest) = link.strip_prefix("folha://book") {
+        if let Some(rest) = link.strip_prefix(&self.address) {
             let (path, id) = rest.split_once('#').unwrap_or((rest, ""));
             let path = book_path(path);
             let chapter = self.book.borrow().spine.iter().position(|p| *p == path);
@@ -1185,6 +1188,8 @@ fn book_path(path: &str) -> String {
 thread_local! {
     /// The reader the web view works for.
     static OPEN: RefCell<Weak<Reader>> = RefCell::default();
+    /// How many books were opened so far.
+    static OPENED: Cell<usize> = const { Cell::new(0) };
     /// One for the whole app: WebKit leaves the pages of a second one with no size, and so blank.
     static VIEW: WebView = web_view();
 }
@@ -1263,7 +1268,7 @@ fn web_view() -> WebView {
             .and_then(|n| n.navigation_action())
             .and_then(|action| action.request())
             .and_then(|request| request.uri());
-        let ours = uri.is_some_and(|uri| uri.starts_with("folha://book/"));
+        let ours = uri.zip(open_reader()).is_some_and(|(uri, reader)| uri.strip_prefix(&reader.address).is_some_and(|rest| rest.starts_with('/')));
         if kind == PolicyDecisionType::Response || (kind == PolicyDecisionType::NavigationAction && ours) {
             return false;
         }
