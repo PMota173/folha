@@ -9,7 +9,17 @@ const QUOTES: usize = 3;
 /// Less than this and the quotes go over the fields, not beside them.
 const NARROW: i32 = 1050;
 
-/// A chapter's summary, with what was highlighted in it to remember by. The reader's own questions are written here too.
+/// What is being written.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Subject {
+    Summary,
+    /// The questions, not the answers.
+    Questions,
+    /// The one the AI speaks.
+    Language,
+}
+
+/// A chapter's summary, with what was highlighted in it to remember by. The reader's own questions and the AI's language are written here too.
 pub struct Form {
     pub widget: gtk::Box,
     name: gtk::Label,
@@ -21,8 +31,7 @@ pub struct Form {
     fields: RefCell<Vec<(String, gtk::TextView)>>,
     /// The texts as they were when it opened.
     before: RefCell<Vec<(String, String)>>,
-    /// Whether the questions are being written, not the answers.
-    asking: Cell<bool>,
+    subject: Cell<Subject>,
 }
 
 impl Form {
@@ -34,6 +43,8 @@ impl Form {
             .build();
         let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let chapter = label("", "section");
+        chapter.set_wrap(true);
+        chapter.set_ellipsize(gtk::pango::EllipsizeMode::None);
         body.append(&chapter);
         let both = gtk::Box::builder().spacing(12).vexpand(true).build();
         let writing = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -70,20 +81,20 @@ impl Form {
         widget.append(&room);
         widget.append(&scroll);
         widget.append(&hint);
-        Form { widget, name, hint, chapter, quotes, writing, fields: RefCell::default(), before: RefCell::default(), asking: Cell::new(false) }
+        Form { widget, name, hint, chapter, quotes, writing, fields: RefCell::default(), before: RefCell::default(), subject: Cell::new(Subject::Summary) }
     }
 
     pub fn is_open(&self) -> bool {
         self.widget.is_visible()
     }
 
-    pub fn is_asking(&self) -> bool {
-        self.asking.get()
+    pub fn subject(&self) -> Subject {
+        self.subject.get()
     }
 
     /// Asks each question, with what was answered before.
     pub fn show(&self, chapter: &str, answers: &[(String, String)], highlights: &[Highlight]) {
-        self.asking.set(false);
+        self.subject.set(Subject::Summary);
         self.name.set_text(tr("Summary"));
         self.hint.set_markup(&panel::hint(if answers.len() > 1 {
             tr("enter goes to the next one and saves on the last · shift enter new line · esc skips")
@@ -114,20 +125,33 @@ impl Form {
 
     /// The questions themselves, one in each field.
     pub fn show_questions(&self, questions: &[String]) {
-        self.asking.set(true);
-        self.name.set_text(tr("Questions"));
-        self.hint.set_markup(&panel::hint(tr("enter adds one more and saves on an empty one · esc closes")));
-        self.chapter.set_text(tr("What you want to ask yourself in each summary. With none, there is one free field."));
-        while let Some(old) = self.quotes.first_child() {
-            self.quotes.remove(&old);
-        }
-        self.quotes.parent().inspect(|side| side.set_visible(false));
+        self.ask(Subject::Questions, tr("Questions"), tr("What you want to ask yourself in each summary. With none, there is one free field."),
+            tr("enter adds one more and saves on an empty one · esc closes"));
         let questions = questions.iter().map(String::as_str).chain([""]);
         self.fill(&questions.map(|question| (String::new(), question.to_owned())).collect::<Vec<_>>());
         // Where the next one is written.
         self.fields.borrow().last().inspect(|(_, field)| {
             field.grab_focus();
         });
+    }
+
+    /// The language the AI speaks, in the reader's words.
+    pub fn show_language(&self, now: &str) {
+        self.ask(Subject::Language, tr("AI language"), tr("Any language, in your words. Empty, explanations come in the app's language and translations in the one of “Translate to”."),
+            tr("enter saves · esc closes"));
+        self.fill(&[(String::new(), now.to_owned())]);
+    }
+
+    /// Gets ready for something of the settings, which has no quotes.
+    fn ask(&self, subject: Subject, name: &str, about: &str, hint: &str) {
+        self.subject.set(subject);
+        self.name.set_text(name);
+        self.hint.set_markup(&panel::hint(hint));
+        self.chapter.set_text(about);
+        while let Some(old) = self.quotes.first_child() {
+            self.quotes.remove(&old);
+        }
+        self.quotes.parent().inspect(|side| side.set_visible(false));
     }
 
     fn fill(&self, texts: &[(String, String)]) {
@@ -144,15 +168,20 @@ impl Form {
     }
 
     fn add(&self, question: &str, text: &str) {
-        let asking = self.asking.get();
+        let subject = self.subject.get();
+        let summary = subject == Subject::Summary;
         let field = gtk::TextView::builder()
             .wrap_mode(gtk::WrapMode::WordChar)
             .accepts_tab(false)
-            .height_request(if asking { -1 } else { 64 })
-            .vexpand(!asking)
+            .height_request(if summary { 64 } else { -1 })
+            .vexpand(summary)
             .build();
         field.buffer().set_text(text);
-        let name = if asking { (self.fields.borrow().len() + 1).to_string() } else { question.to_owned() };
+        let name = match subject {
+            Subject::Summary => question.to_owned(),
+            Subject::Questions => (self.fields.borrow().len() + 1).to_string(),
+            Subject::Language => tr("Language").to_owned(),
+        };
         // The free field stands level with the first quote.
         let name = label(if name.is_empty() { tr("In your words") } else { &name }, "field");
         name.set_wrap(true);
@@ -173,7 +202,7 @@ impl Form {
             let fields = self.fields.borrow();
             (fields.iter().position(|(_, field)| field.has_focus()).unwrap_or(0), fields.len() - 1)
         };
-        if here == last && (!self.asking.get() || written(&self.fields.borrow()[here].1).is_empty()) {
+        if here == last && (self.subject.get() != Subject::Questions || written(&self.fields.borrow()[here].1).is_empty()) {
             return false;
         }
         if here == last {
