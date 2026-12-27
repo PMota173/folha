@@ -81,14 +81,12 @@ fn watch_omarchy(colors: gio::File, changed: Rc<impl Fn() + 'static>) -> Option<
     let current = folder.parent()?.monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE).ok()?;
     let palette = Cell::new(watch_file(&colors, changed.clone()));
     current.connect_changed(move |_, file, _, event| {
-        if !file.equal(&folder) {
+        if !file.equal(&folder) || !matches!(event, gio::FileMonitorEvent::Created | gio::FileMonitorEvent::Deleted) {
             return;
         }
-        match event {
-            gio::FileMonitorEvent::Created => palette.set(watch_file(&colors, changed.clone())),
-            gio::FileMonitorEvent::Deleted => palette.set(None),
-            _ => return,
-        }
+        // Drop the old one first: GIO would reuse its watch, still on the old folder.
+        palette.set(None);
+        palette.set(watch_file(&colors, changed.clone()));
         changed();
     });
     Some(current)
@@ -182,10 +180,11 @@ fn main() -> glib::ExitCode {
 
 #[test]
 fn follows_omarchy_color_edits_across_theme_switches() {
-    use std::fs;
+    use std::{fs, os::unix::fs::symlink};
 
     let current = glib::mkdtemp(std::env::temp_dir().join("folha-XXXXXX")).unwrap();
     let (folder, next) = (current.join("theme"), current.join("next-theme"));
+    let (first, second, link) = (current.join("first"), current.join("second"), current.join("link"));
     let colors = folder.join("colors.toml");
     fs::create_dir(&folder).unwrap();
     fs::write(&colors, "background = '#112233'").unwrap();
@@ -202,14 +201,39 @@ fn follows_omarchy_color_edits_across_theme_switches() {
             }
             panic!("missed a change to the theme");
         };
+        let settle = || async {
+            let mut quiet = 0;
+            while quiet < 25 {
+                glib::timeout_future(Duration::from_millis(10)).await;
+                quiet = if heard.replace(false) { 0 } else { quiet + 1 };
+            }
+        };
         fs::write(&colors, "background = '#334455'").unwrap();
         check().await;
+        settle().await;
         fs::create_dir(&next).unwrap();
         fs::write(next.join("colors.toml"), "background = '#556677'").unwrap();
         fs::remove_dir_all(&folder).unwrap();
         fs::rename(&next, &folder).unwrap();
         check().await;
+        settle().await;
         fs::write(&colors, "background = '#778899'").unwrap();
+        check().await;
+        settle().await;
+        // Replace a symlink without deleting it first, like `ln -nsf`.
+        for (target, value) in [(&first, "#8899aa"), (&second, "#99aabb")] {
+            fs::create_dir(target).unwrap();
+            fs::write(target.join("colors.toml"), format!("background = '{value}'")).unwrap();
+        }
+        fs::remove_dir_all(&folder).unwrap();
+        symlink(&first, &folder).unwrap();
+        check().await;
+        settle().await;
+        symlink(&second, &link).unwrap();
+        fs::rename(&link, &folder).unwrap();
+        check().await;
+        settle().await;
+        fs::write(&colors, "background = '#aabbcc'").unwrap();
         check().await;
     });
     fs::remove_dir_all(current).unwrap();
