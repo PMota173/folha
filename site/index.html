@@ -16,7 +16,7 @@
 
 <header class="wide">
   <b>folha</b>
-  <nav><a href="#install">Install</a> <a href="https://github.com/PMota173/folha">★ GitHub</a></nav>
+  <nav><a href="https://github.com/PMota173/folha/blob/master/CHANGELOG.md">Changelog</a> <a href="https://github.com/PMota173/folha">GitHub</a></nav>
 </header>
 
 <main>
@@ -24,10 +24,53 @@
     <div class="wide">
       <h1>A bookshelf for your Linux&nbsp;desktop</h1>
       <p>folha is a free EPUB reader with the look of an e-ink screen.</p>
-      <p class="actions"><a class="button full" href="#install">Install</a> <a class="button" href="https://github.com/PMota173/folha">See the code</a></p>
+      <p class="actions"><a class="button full" href="#install"><span>Install</span></a> <a class="button star-it" href="https://github.com/PMota173/folha"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.6 1.3 6.7-6-3.3-6 3.3 1.3-6.7-5-4.6 6.8-.8z"/><path d="M12 2.5l2.9 6.2 6.8.8-5 4.6 1.3 6.7-6-3.3-6 3.3 1.3-6.7-5-4.6 6.8-.8z"/></svg>Star on GitHub<b class="count" hidden></b></span></a></p>
     </div>
-    <div class="wide shot shelf" role="img" aria-label="The shelf in folha: Walden with its cover showing, and the spines of eight other books, with ribbons on the ones being read"></div>
+    <div class="shelf" tabindex="0" role="group" aria-label="The shelf in folha: nine books and a box of articles. The book you point at, or reach with the arrows, shows its cover."><canvas></canvas></div>
     <div class="board"></div>
+  </section>
+
+  <section class="install" id="install">
+    <div class="wide">
+      <h2>Install</h2>
+      <p>folha runs on Linux and opens EPUB files.</p>
+      <div class="tabs">
+        <input type="radio" name="how" id="agent" checked><label for="agent">Agent</label>
+        <input type="radio" name="how" id="terminal"><label for="terminal">Terminal</label>
+        <div class="for-agent">
+          <pre class="ask"><code>Install folha from https://github.com/PMota173/folha. Read its README to pick the way that fits my system.</code></pre>
+          <p>Paste it into your favorite AI agent.</p>
+        </div>
+        <div class="for-terminal">
+          <div class="systems">
+            <div class="pick">
+              <input type="radio" name="system" id="arch" checked><label for="arch">Arch and Omarchy</label>
+              <input type="radio" name="system" id="debian"><label for="debian">Ubuntu, Mint and Debian</label>
+              <input type="radio" name="system" id="fedora"><label for="fedora">Fedora</label>
+              <input type="radio" name="system" id="other"><label for="other">Another Linux</label>
+            </div>
+            <div class="for-arch">
+              <pre><code>curl -LO https://github.com/PMota173/folha/releases/latest/download/folha-x86_64.pkg.tar.zst
+sudo pacman -U folha-x86_64.pkg.tar.zst</code></pre>
+              <p>Update your system first. Run the same lines again to update folha.</p>
+            </div>
+            <div class="for-debian">
+              <pre><code>sudo apt install flatpak
+flatpak install --user https://pmota173.github.io/folha/folha.flatpakref</code></pre>
+              <p>Several hundred MB the first time. No AI features. <code>flatpak update</code> updates it. If folha isn't in the menu, log in again.</p>
+            </div>
+            <div class="for-fedora">
+              <pre><code>flatpak install --user https://pmota173.github.io/folha/folha.flatpakref</code></pre>
+              <p>Several hundred MB the first time. No AI features. <code>flatpak update</code> updates it.</p>
+            </div>
+            <div class="for-other">
+              <pre><code>flatpak install --user https://pmota173.github.io/folha/folha.flatpakref</code></pre>
+              <p>You need <a href="https://flatpak.org/setup/">Flatpak</a>, or you can <a href="https://github.com/PMota173/folha#from-the-source">build it yourself</a>. Several hundred MB the first time. No AI features. <code>flatpak update</code> updates it.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section class="themes">
@@ -42,9 +85,14 @@
   <section class="wide row">
     <div>
       <h2>Highlight without leaving the page</h2>
-      <p>Drag over a passage, or press <kbd>v</kbd> to pick a sentence. You can write a note on it, look up a word, or open a footnote right there.</p>
+      <p>Drag over a passage, or press <kbd>v</kbd> to pick a sentence. Try it on this page.</p>
+      <p>In the app you can also write a note on it, look up a word, or open a footnote right there.</p>
     </div>
-    <div class="frame"><div class="shot page" role="img" aria-label="A page of Walden with a highlighted sentence, and the keys you can use in a bar below"></div></div>
+    <div class="frame demo" id="page" tabindex="0" role="group" aria-label="A page of Walden to highlight. v picks a sentence, the arrows move, enter highlights.">
+      <p><span>I went to the woods because I wished to live deliberately, to front only the essential facts of life, and see if I could not learn what it had to teach, and not, when I came to die, discover that I had not lived. </span><span>I did not wish to live what was not life, living is so dear; nor did I wish to practise resignation, unless it was quite necessary. </span><span>I wanted to live deep and suck out all the marrow of life, to live so sturdily and Spartan-like as to put to rout all that was not life, to cut a broad swath and shave close, to drive life into a corner, and reduce it to its lowest terms, and, if it proved to be mean, why then to get the whole and genuine meanness of it, and publish its meanness to the world; or if it were sublime, to know it by experience, and be able to give a true account of it in my next excursion. </span><span>For most men, it appears to me, are in a strange uncertainty about it, whether it is of the devil or of God, and have somewhat hastily concluded that it is the chief end of man here to “glorify God and enjoy him forever.”</span></p>
+      <div class="ruler"></div>
+      <div class="bar" aria-live="polite"></div>
+    </div>
   </section>
 
   <section class="wide flip row">
@@ -52,7 +100,17 @@
       <h2>Find it again later</h2>
       <p>Highlights from all your books are in one place. Send them to Obsidian or to any folder of Markdown files.</p>
     </div>
-    <div class="frame"><div class="shot highlights" role="img" aria-label="Highlights from several books, one of them with a note"></div></div>
+    <div class="frame demo" id="highlights">
+      <div class="top"><b>Highlights</b><span id="passages">3 passages</span></div>
+      <div id="yours"></div>
+      <h3>Moby Dick; Or, The Whale</h3>
+      <div class="ruler" data-at="12"></div>
+      <div class="passage"><span>12%</span><div>It is not down in any map; true places never are.<small>Chapter 12. Biographical · December 11</small></div></div>
+      <h3>Pride and Prejudice</h3>
+      <div class="ruler" data-at="16"></div>
+      <div class="passage"><span>8%</span><div>I could easily forgive his pride, if he had not mortified mine.<small>Chapter V · December 22</small></div></div>
+      <div class="passage"><span>16%</span><div>I declare, after all, there is no enjoyment like reading!<small>Chapter XI · December 18</small><i>says Miss Bingley, about to yawn</i></div></div>
+    </div>
   </section>
 
   <section class="wide row">
@@ -66,9 +124,15 @@
   <section class="wide flip row">
     <div>
       <h2>Know what's left</h2>
-      <p>The contents show what you have read and how long each chapter is. While you read, folha uses your own pace to tell how many minutes are left.</p>
+      <p>The contents show what you have read and how long each chapter is. While you read, folha uses your own pace to tell how many minutes are left. Drag the ruler to read ahead.</p>
     </div>
-    <div class="frame"><div class="shot contents" role="img" aria-label="The contents of Walden, with the pages already read filled in"></div></div>
+    <div class="frame demo" id="contents">
+      <div class="top"><b>Walden</b><span id="read"></span></div>
+      <div class="drag"><div class="ruler"></div><input type="range" min="0" aria-label="Where you are in the book"></div>
+      <div id="left"></div>
+      <div id="chapters" aria-hidden="true"></div>
+      <div class="bar"><span>square = page</span></div>
+    </div>
   </section>
 
   <section class="wide more">
@@ -84,30 +148,9 @@
     <p>There is no account and no telemetry. Your books, highlights and reading time are files on your computer.</p>
   </section>
 
-  <section class="install" id="install">
-    <div class="wide">
-      <h2>Install</h2>
-      <p>folha runs on Linux and opens EPUB files.</p>
-      <div class="tabs">
-        <input type="radio" name="system" id="arch" checked><label for="arch">Arch and Omarchy</label>
-        <input type="radio" name="system" id="other"><label for="other">Any other Linux</label>
-        <div class="for-arch">
-          <pre><code>curl -LO https://github.com/PMota173/folha/releases/latest/download/folha-x86_64.pkg.tar.zst
-sudo pacman -U folha-x86_64.pkg.tar.zst</code></pre>
-          <p>Update your system first.</p>
-        </div>
-        <div class="for-other">
-          <pre><code>flatpak install --user https://pmota173.github.io/folha/folha.flatpakref</code></pre>
-          <p>You need <a href="https://flatpak.org/setup/">Flatpak</a>. The first time, it may also download several hundred MB of GNOME libraries. This version doesn't have the AI features. To update it, run <code>flatpak update</code>.</p>
-        </div>
-      </div>
-      <p>Then open folha and drag your books into it. If you don't have any, it can get you a free classic. To build it yourself, see the <a href="https://github.com/PMota173/folha#from-the-source">instructions on GitHub</a>.</p>
-    </div>
-  </section>
-
   <section class="wide star">
     <p>If you like folha, a star on GitHub helps other people find it.</p>
-    <a class="button" href="https://github.com/PMota173/folha">★ Star it on GitHub</a>
+    <a class="button star-it" href="https://github.com/PMota173/folha"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.6 1.3 6.7-6-3.3-6 3.3 1.3-6.7-5-4.6 6.8-.8z"/><path d="M12 2.5l2.9 6.2 6.8.8-5 4.6 1.3 6.7-6-3.3-6 3.3 1.3-6.7-5-4.6 6.8-.8z"/></svg>Star on GitHub<b class="count" hidden></b></span></a>
   </section>
 </main>
 
