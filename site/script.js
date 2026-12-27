@@ -17,7 +17,7 @@ const COATS = [
 const root = document.documentElement;
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** The home's shelf, drawn like in src/shelf.rs and src/pen.rs. A book turns: the spine narrows while the cover opens. */
+/** The home's shelf, drawn like in src/shelf.rs and src/pen.rs. */
 const shelf = (() => {
   // Side of the square that repeats, and whether a dot of it has ink.
   const GRAY = [4, (x, y) => (x < 2) === (y < 2)], HATCH = [6, (x, y) => (x + y) % 6 < 2], COLUMNS = [5, (x) => x < 2];
@@ -211,11 +211,15 @@ const shelf = (() => {
     let x = 0;
     BOOKS.forEach((_, i) => {
       const turned = open[i];
-      const angle = turned * Math.PI / 2;
-      const back = BOOKS[i][0] * Math.cos(angle), face = (BOOKS[i][1] + SHADOW) * Math.sin(angle) / shares;
-      if (turned < 1) put(spine(i), x, back);
-      if (turned) put(cover(i), x + back, face);
-      x += back + face + AFTER_SPINE + (AFTER_COVER - AFTER_SPINE) * turned;
+      // The cover grows from the spine's place. The spine only fades: squeezed beside the cover, it drew the eye.
+      const wide = BOOKS[i][0] + (BOOKS[i][1] + SHADOW - BOOKS[i][0]) * Math.sin(turned * Math.PI / 2) / shares;
+      const shown = Math.min(1, turned / .4);
+      pen.globalAlpha = shown;
+      if (shown) put(cover(i), x, wide);
+      pen.globalAlpha = 1 - shown;
+      if (shown < 1) put(spine(i), x, BOOKS[i][0]);
+      pen.globalAlpha = 1;
+      x += wide + AFTER_SPINE + (AFTER_COVER - AFTER_SPINE) * turned;
     });
     const box = canvas.width / scale - BOX, top = Math.round((TALL - FRONT) * scale);
     ARTICLES.forEach((_, i) => put(article(i, BOOKS.length + i === front), box + 16 + 35 * i, 27, open[BOOKS.length + i] * ABOVE));
