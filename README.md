@@ -11,7 +11,7 @@ folha is an EPUB reader with the look of an e-ink screen. Use it with the keyboa
 ![GTK](https://img.shields.io/badge/GTK-4.18+-222?logo=gtk&logoColor=white)
 ![Linux](https://img.shields.io/badge/for-Linux-222?logo=linux&logoColor=white)
 
-[Features](#features) · [Install](#install) · [Keys](#keys) · [Your data](#your-data) · [Contributing](#contributing)
+[Website](https://pmota173.github.io/folha/) · [Features](#features) · [Install](#install) · [Keys](#keys) · [Your data](#your-data) · [Contributing](#contributing)
 
 <img src="docs/demo.gif" alt="Opening a book from the shelf, highlighting a sentence with the mouse, looking at the contents, trying a font in the settings and changing the theme">
 
