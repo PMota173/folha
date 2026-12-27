@@ -39,7 +39,7 @@ const shelf = (() => {
   const element = document.querySelector(".shelf");
   const canvas = element.firstElementChild;
   const pen = canvas.getContext("2d");
-  let ink = "", dark = false, front = -1, frame = 0, last = 0;
+  let ink = "", dark = false, front = -1, book = 0, frame = 0, last = 0;
   // From the spine, 0, to the cover, 1; and how far the articles, which come after the books, are out of their box.
   const open = [...BOOKS, ...ARTICLES].map(() => 0);
 
@@ -228,7 +228,7 @@ const shelf = (() => {
     last = now;
     let moving = false;
     open.forEach((turned, i) => {
-      const target = i === front ? 1 : 0;
+      const target = i === front || i === book ? 1 : 0;
       open[i] = Math.abs(target - turned) < .002 ? target : turned + (target - turned) * near;
       moving ||= open[i] !== target;
     });
@@ -238,8 +238,10 @@ const shelf = (() => {
   function show(i, still) {
     if (i === front) return;
     front = i;
+    // The last book stays open while an article is out.
+    if (i < BOOKS.length) book = i;
     if (still) {
-      open.forEach((_, j) => (open[j] = j === i ? 1 : 0));
+      open.forEach((_, j) => (open[j] = j === front || j === book ? 1 : 0));
       return draw();
     }
     if (frame) return;
@@ -269,7 +271,7 @@ const shelf = (() => {
     if (event.pointerType === "mouse") return;
     let x = place(event);
     if (x >= boxAt()) return show(BOOKS.length + articleAt(x - boxAt()));
-    const i = BOOKS.findIndex(([spine, cover], i) => (x -= i === front ? cover + SHADOW + AFTER_COVER : spine + AFTER_SPINE) < 0);
+    const i = BOOKS.findIndex(([spine, cover], i) => (x -= i === book ? cover + SHADOW + AFTER_COVER : spine + AFTER_SPINE) < 0);
     if (i >= 0) show(i);
   });
   element.addEventListener("keydown", (event) => {
