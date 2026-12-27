@@ -58,11 +58,11 @@ const CHOICES: [Choice; 12] = [
     Choice { key: "vim", name: "Vim mode", options: &[("off", ""), ("on", "")], default: 0 },
     // In the order of the words in `lang`.
     Choice { key: "language", name: "Language", options: &[("English", ""), ("Português", ""), ("Español", "")], default: 0 },
-    // For the dictionary and the AI. The codes are the dictionaries', but not every language has one.
+    // For the dictionary and the AI. The codes are the dictionaries'.
     Choice {
         key: "translation",
         name: "Translate to",
-        options: &[("English", "en"), ("Português", "pt"), ("Español", "es"), ("Français", "fr"), ("Deutsch", "de"), ("Italiano", "it"), ("Tiếng Việt", "vi")],
+        options: &[("English", "en"), ("Português", "pt"), ("Español", "es"), ("Français", "fr"), ("Deutsch", "de"), ("Italiano", "it")],
         default: 0,
     },
     // See `wants_summary` in `reader.rs`.
@@ -84,6 +84,7 @@ pub const QUESTIONS: usize = DICTIONARIES + 1;
 pub const WELCOME: usize = QUESTIONS + 1;
 pub const ASSISTANT: usize = WELCOME + 1;
 pub const SET_UP: usize = ASSISTANT + 1;
+pub const AI_LANGUAGE: usize = SET_UP + 1;
 
 // Rows of choices: the theme is the first one.
 pub const SIZE_ROW: usize = SIZE + 1;
@@ -102,7 +103,7 @@ pub const GROUPS: [(&str, &[usize]); 5] = [
     ("Appearance", &[0, 1, SIZE_ROW, 3, LEADING_ROW, PAGES_ROW, FIGURES_ROW]),
     ("Reading", &[FOOTER_ROW, BAR_ROW, VIM_ROW, SUMMARY_ROW, QUESTIONS]),
     ("Books and notes", &[BOOKS, NOTES]),
-    ("Languages", &[LANGUAGE_ROW, TRANSLATION_ROW, DICTIONARIES]),
+    ("Languages", &[LANGUAGE_ROW, TRANSLATION_ROW, AI_LANGUAGE, DICTIONARIES]),
     ("Help", &[ASSISTANT, SET_UP, WELCOME]),
 ];
 
@@ -113,7 +114,7 @@ pub fn opens(row: usize) -> bool {
 
 /// What a row is for, in English.
 pub fn about(row: usize) -> &'static str {
-    const ABOUT: [&str; SET_UP + 1] = [
+    const ABOUT: [&str; AI_LANGUAGE + 1] = [
         "The paper and the ink of the whole app. Automatic follows your system.",
         "For the text of the books. The app keeps its own.",
         "In pixels. While reading, + and - do the same.",
@@ -125,7 +126,7 @@ pub fn about(row: usize) -> &'static str {
         "The keys that work on the page, under it.",
         "h j k l work as arrows in the whole app. The arrows still work.",
         "The language of the app.",
-        "For the dictionary and the AI. If the app isn't in this language, the AI also explains in it.",
+        "For the dictionary and for what the AI translates.",
         "Whether it opens by itself when a chapter ends.",
         "Where folha looks for books, and keeps the ones you drop on it.",
         "Highlights and summaries go here, in one Markdown file for each book.",
@@ -134,6 +135,7 @@ pub fn about(row: usize) -> &'static str {
         "What you saw the first time you opened folha.",
         "Who explains and translates the passages you pick.",
         "It opens in the terminal, asks how you read and changes the settings with you.",
+        "The language it explains and translates in. Write any one.",
     ];
     ABOUT[row]
 }
@@ -231,6 +233,11 @@ pub fn translation() -> &'static str {
     CHOICES[TRANSLATION].options[Settings::load(&state::file()).0[TRANSLATION]].1
 }
 
+/// The language the reader wrote for the AI, if any.
+pub fn ai_language() -> Option<String> {
+    state::load(&state::file()).ok()?.name("ai_language").filter(|language| !language.is_empty()).map(str::to_owned)
+}
+
 /// The name of a language of translations.
 pub fn language_name(code: &str) -> &'static str {
     CHOICES[TRANSLATION].options.iter().find(|(_, other)| *other == code).map_or("", |(name, _)| name)
@@ -257,6 +264,7 @@ pub fn command(args: &[String], file: &Path) -> Result<String, String> {
         lines.push(format!("notes = {}\n    a folder", notes::folder().map_or("none".into(), |folder| folder.display().to_string())));
         lines.push(format!("questions = {}\n    one argument for each, or \"\" for none", Value::from(state.questions())));
         lines.push(format!("assistant = {}\n    {}", assistant::chosen().map_or("none", |tool| assistants[tool]), assistants.join(" | ")));
+        lines.push(format!("ai_language = {}\n    any language, or \"\" for the ones above", state.name("ai_language").unwrap_or_default()));
         return Ok(lines.join("\n"));
     };
     let wanted = value.join(" ");
@@ -281,6 +289,7 @@ pub fn command(args: &[String], file: &Path) -> Result<String, String> {
             path.to_str().ok_or("the name of that folder isn't UTF-8")?.into()
         }
         "questions" => value.iter().map(|question| question.trim()).filter(|question| !question.is_empty()).collect(),
+        "ai_language" => wanted.trim().into(),
         "assistant" => assistants[pick(&assistants)?].into(),
         _ => match CHOICES.iter().find(|choice| choice.key == name) {
             Some(choice) => pick(&choice.options.iter().map(|(name, _)| *name).collect::<Vec<_>>())?.into(),
@@ -300,15 +309,9 @@ mod tests {
     fn every_row_is_in_one_group() {
         let mut rows: Vec<_> = GROUPS.iter().flat_map(|(_, rows)| rows.iter().copied()).collect();
         rows.sort_unstable();
-        assert_eq!(rows, (0..=SET_UP).collect::<Vec<_>>());
+        assert_eq!(rows, (0..=AI_LANGUAGE).collect::<Vec<_>>());
         let named = [(SIZE_ROW, "Size"), (LEADING_ROW, "Line spacing"), (PAGES_ROW, "Pages"), (FIGURES_ROW, "Figures"), (VIM_ROW, "Vim mode"), (SUMMARY_ROW, "Summary")];
         assert!(named.iter().all(|(row, name)| CHOICES[row - 1].name == *name));
-    }
-
-    #[test]
-    fn saved_translations_keep_their_place() {
-        let codes = CHOICES[TRANSLATION].options.iter().map(|(_, code)| *code).collect::<Vec<_>>();
-        assert_eq!(codes, ["en", "pt", "es", "fr", "de", "it", "vi"]);
     }
 
     #[test]
@@ -335,6 +338,9 @@ mod tests {
         assert_eq!(run(&["font", "Sans", "serif"]).unwrap(), "font = sans serif");
         assert_eq!(run(&["books", "/tmp"]).unwrap(), "books = \"/tmp\"");
         run(&["questions", "Why?", "", "So what?"]).unwrap();
+        assert_eq!(run(&["ai_language", "Tiếng", "Việt"]).unwrap(), "ai_language = \"Tiếng Việt\"");
+        assert!(run(&[]).unwrap().contains("ai_language = Tiếng Việt\n"));
+        run(&["ai_language", ""]).unwrap();
         for wrong in [&["size", "99"][..], &["books", "/nowhere/at/all"], &["highlights", "x"], &["size"], &["assistant", "sh"]] {
             assert!(run(wrong).is_err(), "{wrong:?}");
         }

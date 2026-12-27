@@ -10,7 +10,7 @@ use crate::{
     dictionary::{self, Dictionary},
     card::Card,
     epub::{self, Epub},
-    form::Form,
+    form::{Form, Subject},
     home::{Act, Facts, Home, Quote},
     library::{self, Entry},
     log, markdown,
@@ -679,6 +679,10 @@ impl App {
                     self.say(&e);
                 }
             }
+            settings::AI_LANGUAGE => {
+                self.options.widget.set_visible(false);
+                self.form.show_language(&settings::ai_language().unwrap_or_default());
+            }
             _ => {
                 self.options.widget.set_visible(false);
                 self.form.show_questions(&state::load(&state::file()).unwrap_or_default().questions());
@@ -747,10 +751,15 @@ impl App {
         }
     }
 
-    fn save_questions(self: &Rc<Self>) {
+    /// Saves what was written for the settings.
+    fn save_asked(self: &Rc<Self>, subject: Subject) {
         let one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let questions: Vec<_> = self.form.texts().iter().map(|(_, question)| one_line(question)).collect();
-        if let Err(e) = state::save_setting(&state::file(), "questions", questions) {
+        let mut texts: Vec<_> = self.form.texts().iter().map(|(_, text)| one_line(text)).collect();
+        let saved = match subject {
+            Subject::Language => state::save_setting(&state::file(), "ai_language", texts.pop().unwrap_or_default()),
+            _ => state::save_setting(&state::file(), "questions", texts),
+        };
+        if let Err(e) = saved {
             return self.say(&t!("I couldn't save it: {}", e));
         }
         self.close_layer();
@@ -939,7 +948,10 @@ impl App {
                 return Some(false);
             }
             if !self.form.next() {
-                if self.form.is_asking() { self.save_questions() } else { self.save_summary() }
+                match self.form.subject() {
+                    Subject::Summary => self.save_summary(),
+                    subject => self.save_asked(subject),
+                }
             }
             return Some(true);
         }
@@ -1083,8 +1095,10 @@ impl App {
             }
         } else if self.form.is_open() {
             self.form.widget.set_visible(false);
-            if self.form.is_asking() {
-                return self.show_settings(settings::QUESTIONS);
+            match self.form.subject() {
+                Subject::Summary => {}
+                Subject::Questions => return self.show_settings(settings::QUESTIONS),
+                Subject::Language => return self.show_settings(settings::AI_LANGUAGE),
             }
             self.cover_up(false);
             // Only after the last page: with `r` the reader is in the middle of the chapter.
@@ -1125,14 +1139,13 @@ impl App {
         let here: Vec<_> = dictionary::ALL.iter().filter(|dictionary| dictionary.is_here()).map(|dictionary| settings::language_name(dictionary.code)).collect();
         opens(settings::BOOKS, tr("Books folder"), library::tilde(&library::folder()));
         opens(settings::NOTES, tr("Notes folder"), notes::folder().map_or_else(|| tr("not chosen yet").into(), |folder| library::tilde(&folder)));
-        let none = dictionary::missing().map(|language| t!("none for {}", language));
-        let here = here.into_iter().map(String::from).chain(none).collect::<Vec<_>>();
         opens(settings::DICTIONARIES, tr("Dictionaries"), if here.is_empty() { tr("none yet").into() } else { here.join(" · ") });
         opens(settings::QUESTIONS, tr("Questions"), if questions.is_empty() { tr("none, one free field").into() } else { questions.join(" · ") });
         opens(settings::WELCOME, tr("First steps"), tr("see them again").into());
         match assistant::chosen() {
             Some(tool) => {
                 opens(settings::SET_UP, tr("Set up"), t!("with {}", assistant::TOOLS[tool].1));
+                opens(settings::AI_LANGUAGE, tr("AI language"), settings::ai_language().unwrap_or_else(|| tr("the app's").into()));
                 let found = assistant::found();
                 let names = found.iter().map(|tool| assistant::TOOLS[*tool].1).collect();
                 let chosen = found.iter().position(|other| *other == tool).unwrap_or(0);

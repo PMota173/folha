@@ -2,8 +2,7 @@
 
 ## Unreleased
 
-- The AI can translate into Vietnamese. There is no offline dictionary for it, and the settings say so.
-- If the app isn't in the language you translate to (French, German, Italian or Vietnamese), the AI also explains, gives examples and talks about the settings in it.
+- The AI can explain and translate in any language: write yours in "AI language", in the settings.
 
 ## 0.2.2
 

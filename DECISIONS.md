@@ -60,6 +60,7 @@ One word for each thing:
 | The summary is one free field; questions are the reader's own | The questions that help one person get in the way of another |
 | The AI is the one the person already has: Claude Code, Codex or OpenCode. Without one, its keys are not shown | No keys to paste, no service of ours, and nobody is sold anything |
 | The AI explains passages without tools; to set folha up it only gets `folha config` | A book can carry text written to fool it |
+| The language the AI speaks is written by hand, not picked from a list | No language needs a request or a release |
 | Dictionaries are downloaded one by one | Nobody carries four languages they don't read |
 | The welcome shows once and can be skipped with one key | It should not stand between a person and a book |
 | The Flatpak has no AI | Reaching it needs a permission that undoes the isolation |

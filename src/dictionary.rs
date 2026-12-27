@@ -95,12 +95,6 @@ pub fn chosen() -> Option<&'static Dictionary> {
     ALL.iter().filter(|dictionary| dictionary.is_here()).max_by_key(|dictionary| dictionary.code == wanted)
 }
 
-/// The name of the language the reader wants translations in, if there is no dictionary for it. English needs none.
-pub fn missing() -> Option<&'static str> {
-    let wanted = settings::translation();
-    (wanted != "en" && ALL.iter().all(|dictionary| dictionary.code != wanted)).then(|| settings::language_name(wanted))
-}
-
 /// The text of the chosen dictionary, read out of the way of the interface.
 pub async fn open() -> Option<Arc<String>> {
     gio::spawn_blocking(|| chosen()?.read()).await.ok()?

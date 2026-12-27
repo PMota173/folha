@@ -5,7 +5,7 @@ use serde_json::Value;
 use webkit6::{NetworkSession, PolicyDecisionType, UserContentInjectedFrames, UserScript,
     UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebContext, WebView, prelude::*};
 
-use crate::{lang::tr, assistant::{self, Question}, dictionary, epub::{Epub, Heading, Part, Survey, parts}, log::{self, Clock}, panel::{Pages, Panel, Row, foot, hint, label}, pen::Canvas, poster::plural, ruler, settings::{self, Bar, Settings}, shelf::draw_ribbon, state::{self, Highlight, Mark}, stats, theme::Theme};
+use crate::{lang::tr, assistant::{self, Question}, dictionary, epub::{Epub, Heading, Part, Survey, parts}, log::{self, Clock}, panel::{Pages, Panel, Row, foot, hint, label}, pen::Canvas, poster::plural, ruler, settings::{Bar, Settings}, shelf::draw_ribbon, state::{self, Highlight, Mark}, stats, theme::Theme};
 
 /// More than this and the search words are too common to help.
 const MAX_HITS: usize = 300;
@@ -707,15 +707,10 @@ impl Reader {
                 let dictionary = dictionary::open().await;
                 reader.layout.set_can_focus(false);
                 let Some(dictionary) = dictionary else {
-                    let none = dictionary::missing().map(|language| t!("There is no offline dictionary for {}.", language));
-                    let none = none.unwrap_or_else(|| tr("There is no dictionary here yet. Choose one in the settings.").into());
-                    return reader.answer.show_text(tr("Dictionary"), &none, tr("esc back"));
+                    return reader.answer.show_text(tr("Dictionary"), tr("There is no dictionary here yet. Choose one in the settings."), tr("esc back"));
                 };
-                // Without the one the reader wants, another opens: its name says so.
-                let other = dictionary::chosen().filter(|dictionary| dictionary.code != settings::translation());
-                let name = other.map_or_else(|| tr("Dictionary").into(), |other| format!("{} · {}", tr("Dictionary"), settings::language_name(other.code)));
                 reader.dictionary.replace(dictionary);
-                reader.answer.show_entry(&name, tr("start typing the word"), &word, tr("completes with the words on the page · esc back"));
+                reader.answer.show_entry(tr("Dictionary"), tr("start typing the word"), &word, tr("completes with the words on the page · esc back"));
             });
         });
     }

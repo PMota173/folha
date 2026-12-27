@@ -35,8 +35,15 @@ impl Question {
         match self {
             Question::Explain => "Explain the passage in up to 5 sentences: what it means and why it matters.".into(),
             Question::Translate => {
-                let language = in_english(settings::translation());
-                format!("Translate the passage into {language}. Keep the usual technical terms in English.")
+                let language = settings::ai_language().unwrap_or_else(|| match settings::translation() {
+                    "pt" => "Brazilian Portuguese",
+                    "es" => "Spanish",
+                    "fr" => "French",
+                    "de" => "German",
+                    "it" => "Italian",
+                    _ => "English",
+                }.into());
+                format!("Translate the passage into {language}. Keep the usual technical terms in English. Answer with the translation alone.")
             }
             Question::Example => "Give a short, concrete example of the idea in the passage. If it is about programming, make it code, up to \
                 15 lines, in Python or in the language of the passage. Then one sentence about what to notice."
@@ -45,23 +52,9 @@ impl Question {
     }
 }
 
-/// The name of a language of `translation`, as the AI is told.
-fn in_english(code: &str) -> &'static str {
-    match code {
-        "pt" => "Brazilian Portuguese",
-        "es" => "Spanish",
-        "fr" => "French",
-        "de" => "German",
-        "it" => "Italian",
-        "vi" => "Vietnamese",
-        _ => "English",
-    }
-}
-
-/// What the AI speaks: the app's language or, if the app isn't in the one of translations, that one.
-fn spoken(translation: &str) -> &'static str {
-    let app = ["en", "pt", "es"];
-    in_english(if app.contains(&translation) { lang::pick(app) } else { translation })
+/// The language the reader wrote for the AI or, without one, the app's.
+fn spoken() -> String {
+    settings::ai_language().unwrap_or_else(|| lang::pick(["English", "Brazilian Portuguese", "Spanish"]).into())
 }
 
 fn program(command: &str) -> Option<PathBuf> {
@@ -167,7 +160,8 @@ pub async fn ask(question: Question, book: &str, context: &str, passage: &str, c
         gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE, &program,
     );
     launcher.set_cwd(std::env::temp_dir());
-    let role = ROLE.replace("{}", if let Question::Translate = question { "the language asked for" } else { spoken(settings::translation()) });
+    // The answer comes in the AI's language, but a translation in the one asked for.
+    let role = ROLE.replace("{}", &if let Question::Translate = question { "the language asked for".into() } else { spoken() });
     let (args, set) = caged(command, &role);
     set.iter().for_each(|(variable, value)| launcher.setenv(variable, value, true));
     let command: Vec<&OsStr> = std::iter::once(program.as_os_str()).chain(args.iter().map(OsStr::new)).collect();
@@ -203,7 +197,7 @@ pub fn set_up() -> Result<(), String> {
     let (terminal, before) = TERMINALS.iter().find_map(|(terminal, before)| Some((glib::find_program_in_path(terminal)?, *before)))
         .ok_or(tr("I couldn't find a terminal to open"))?;
     let folha = std::env::current_exe().map_or_else(|_| "folha".into(), |path| path.display().to_string());
-    let prompt = include_str!("setup.md").replace("{folha}", &folha).replace("{language}", spoken(settings::translation()));
+    let prompt = include_str!("setup.md").replace("{folha}", &folha).replace("{language}", &spoken());
     let mut line: Vec<OsString> = vec![terminal.into()];
     line.extend(before.iter().map(OsString::from));
     line.push(program.clone().into());
@@ -235,13 +229,6 @@ mod tests {
         let (_, opencode) = caged("opencode", "role");
         let config: Value = serde_json::from_str(&opencode[0].1).unwrap();
         assert_eq!((&config["permission"]["*"], &config["agent"]["folha"]["permission"]["*"]), (&json!("deny"), &json!("deny")));
-    }
-
-    #[test]
-    fn speaks_the_language_the_app_is_not_in() {
-        assert_eq!(["fr", "de", "it", "vi"].map(spoken), ["French", "German", "Italian", "Vietnamese"]);
-        // The tests run with the app in English.
-        assert_eq!(["en", "pt", "es"].map(spoken), ["English"; 3]);
     }
 
     #[test]
