@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In the library, `tab` changes the order: by title, recently added, recently read or shuffled. `r` shuffles again.
 - The AI can explain and translate in any language: write yours in "AI language", in the settings.
 
 ## 0.2.2

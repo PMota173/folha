@@ -61,6 +61,7 @@ Drag over a passage, or press <kbd>v</kbd> to select a sentence. What you can do
 ### Other features
 
 - Search in the library and inside a book
+- The library by title, recently added, recently read or shuffled
 - Footnotes that open below the page
 - One page or two side by side
 - Font, size, margin and line spacing settings
@@ -166,7 +167,7 @@ Every screen shows its keys at the bottom, and you can click them too. While rea
 | <kbd>r</kbd> | summary of the chapter |
 | <kbd>s</kbd> | reading time |
 | <kbd>a</kbd> | settings |
-| <kbd>tab</kbd> | show the bar of keys, if you hid it in the settings |
+| <kbd>tab</kbd> | another order for the library; while reading, the bar of keys if you hid it in the settings |
 | <kbd>z</kbd> | hide or show the footer |
 | <kbd>esc</kbd> | back home |
 

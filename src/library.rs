@@ -1,4 +1,4 @@
-use std::{fs, path::{Path, PathBuf}};
+use std::{fs, hash::{BuildHasher, RandomState}, path::{Path, PathBuf}, time::SystemTime};
 
 use gtk4::{gio, glib, prelude::*};
 
@@ -19,6 +19,8 @@ pub struct Entry {
     /// Missing if the book was never opened.
     pub percent: Option<f64>,
     pub at: u64,
+    /// When the file got here, as far as the disk knows.
+    pub added: SystemTime,
     /// Bytes of text, to tell long books from short ones.
     pub size: u64,
     /// Why the book can't be read, if it can't.
@@ -119,15 +121,17 @@ fn entry(root: &Path, path: PathBuf, state: &State) -> Entry {
         .parent()
         .and_then(|dir| dir.strip_prefix(root).ok())
         .map_or_else(|| tr("in other folders").into(), |dir| dir.to_string_lossy().into_owned());
+    // Not every disk keeps when a file was created.
+    let added = fs::metadata(&path).and_then(|file| file.created().or_else(|_| file.modified())).unwrap_or(SystemTime::UNIX_EPOCH);
     match Epub::open(&path) {
         Ok(book) => {
             let position = state.position(&book.key);
             let Epub { key, title, author, sizes, .. } = book;
-            Entry { path, key, shelf, title, author, percent: position.percent, at: position.at, size: sizes.iter().sum(), error: None }
+            Entry { path, key, shelf, title, author, percent: position.percent, at: position.at, added, size: sizes.iter().sum(), error: None }
         }
         Err(e) => {
             let title = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            Entry { path, key: String::new(), shelf, title, author: String::new(), percent: None, at: 0, size: 0, error: Some(e) }
+            Entry { path, key: String::new(), shelf, title, author: String::new(), percent: None, at: 0, added, size: 0, error: Some(e) }
         }
     }
 }
@@ -147,6 +151,47 @@ pub fn scan(root: &Path, state: &State) -> Vec<Entry> {
 pub fn recent(entries: &[Entry]) -> Vec<Entry> {
     let mut books: Vec<_> = entries.iter().filter(|e| e.error.is_none()).cloned().collect();
     books.sort_by_key(|e| (e.percent.is_none(), std::cmp::Reverse(e.at)));
+    books
+}
+
+/// The orders of the library.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Order {
+    /// By shelf too, as `scan` leaves them. The others mix the shelves.
+    Title,
+    Added,
+    Read,
+    Shuffled,
+}
+
+impl Order {
+    const ALL: [Order; 4] = [Order::Title, Order::Added, Order::Read, Order::Shuffled];
+
+    /// The one some steps away, going around.
+    pub fn moved(self, step: isize) -> Self {
+        Self::ALL[(self as isize + step).rem_euclid(Self::ALL.len() as isize) as usize]
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Order::Title => tr("by title"),
+            Order::Added => tr("recently added"),
+            Order::Read => tr("recently read"),
+            Order::Shuffled => tr("shuffled"),
+        }
+    }
+}
+
+/// What `scan` found in another order. The same `chance` always shuffles the same way.
+pub fn ordered(entries: &[Entry], order: Order, chance: &RandomState) -> Vec<Entry> {
+    let mut books = entries.to_vec();
+    match order {
+        Order::Title => {}
+        Order::Added => books.sort_by_key(|e| std::cmp::Reverse(e.added)),
+        Order::Read => books.sort_by_key(|e| (e.percent.is_none(), std::cmp::Reverse(e.at))),
+        // Nobody wants to rediscover a file that doesn't open.
+        Order::Shuffled => books.sort_by_cached_key(|e| (e.error.is_some(), chance.hash_one(&e.path))),
+    }
     books
 }
 
@@ -174,6 +219,8 @@ mod tests {
         assert!(entries[0].error.is_some());
         assert_eq!(entries[2].percent, Some(30.0));
         assert_eq!(recent(&entries).len(), 2);
+        assert!(entries.iter().all(|e| e.added > SystemTime::UNIX_EPOCH));
+        assert!(ordered(&entries, Order::Shuffled, &RandomState::new())[2].error.is_some());
 
         let shelf = root.join("novos");
         let (title, path, new) = add(&shelf, &book, &entries).unwrap();
@@ -185,14 +232,41 @@ mod tests {
         fs::remove_file(book).unwrap();
     }
 
+    fn book(title: &str, percent: Option<f64>, at: u64, added: u64) -> Entry {
+        Entry {
+            path: title.into(), key: String::new(), shelf: String::new(), title: title.into(), author: String::new(),
+            percent, at, added: SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(added), size: 0, error: None,
+        }
+    }
+
+    fn titles(books: Vec<Entry>) -> Vec<String> {
+        books.into_iter().map(|e| e.title).collect()
+    }
+
     #[test]
-    fn recent_puts_the_last_read_first_and_new_books_last() {
-        let book = |title: &str, percent, at| Entry {
-            path: PathBuf::new(), key: String::new(), shelf: String::new(), title: title.into(), author: String::new(),
-            percent, at, size: 0, error: None,
-        };
-        let books = [book("novo", None, 0), book("antigo", Some(1.0), 10), book("atual", Some(5.0), 20)];
-        let titles: Vec<_> = recent(&books).into_iter().map(|e| e.title).collect();
-        assert_eq!(titles, ["atual", "antigo", "novo"]);
+    fn puts_the_last_read_or_the_last_added_first() {
+        let books = [book("novo", None, 0, 2), book("antigo", Some(1.0), 10, 3), book("atual", Some(5.0), 20, 1)];
+        let by = |order| titles(ordered(&books, order, &RandomState::new()));
+        assert_eq!(titles(recent(&books)), ["atual", "antigo", "novo"]);
+        assert_eq!(by(Order::Read), ["atual", "antigo", "novo"]);
+        assert_eq!(by(Order::Added), ["antigo", "novo", "atual"]);
+        assert_eq!(by(Order::Title), ["novo", "antigo", "atual"]);
+    }
+
+    #[test]
+    fn a_shuffle_lasts_until_the_next_one() {
+        let mut books: Vec<_> = (0..50).map(|i| book(&i.to_string(), None, 0, 0)).collect();
+        let shuffled = |books: &[Entry], chance: &RandomState| titles(ordered(books, Order::Shuffled, chance));
+        let chance = RandomState::new();
+        let before = shuffled(&books, &chance);
+        assert_ne!(before, shuffled(&books, &RandomState::new()));
+        books[7].percent = Some(3.0);
+        assert_eq!(before, shuffled(&books, &chance));
+    }
+
+    #[test]
+    fn the_orders_go_around_both_ways() {
+        assert_eq!([1, 2, 3, 4].map(|step| Order::Title.moved(step)), [Order::Added, Order::Read, Order::Shuffled, Order::Title]);
+        assert_eq!(Order::Title.moved(-1), Order::Shuffled);
     }
 }

@@ -1,4 +1,4 @@
-use std::{cell::{Cell, RefCell}, collections::HashSet, path::{Path, PathBuf}, rc::Rc, time::{Duration, Instant}};
+use std::{cell::{Cell, RefCell}, collections::HashSet, hash::RandomState, path::{Path, PathBuf}, rc::Rc, time::{Duration, Instant}};
 
 use gtk4::{self as gtk, gdk, gio, glib, prelude::*};
 
@@ -12,10 +12,10 @@ use crate::{
     epub::{self, Epub},
     form::{Form, Subject},
     home::{Act, Facts, Home, Quote},
-    library::{self, Entry},
+    library::{self, Entry, Order},
     log, markdown,
     notes::{self, Source},
-    panel::{self, Panel, Row, foot, header, hint, label, leader, named_hint},
+    panel::{self, Panel, Row, foot, header, hint, label, leader},
     pen::{Canvas, Pattern},
     poster::{self, Poster},
     quotes::{Book, Quotes},
@@ -50,6 +50,13 @@ pub struct App {
     problem: gtk::Label,
     /// What the screens show, to leave them alone when nothing changed.
     entries: RefCell<Vec<Entry>>,
+    /// The rows of the library: the same entries, in the order the reader wants.
+    listed: RefCell<Vec<Entry>>,
+    order: Cell<Order>,
+    /// How the books are shuffled.
+    chance: RefCell<RandomState>,
+    order_name: gtk::Label,
+    library_hint: gtk::Label,
     reader: RefCell<Option<Rc<Reader>>>,
     settings: Cell<Settings>,
     sheet: Panel,
@@ -211,11 +218,13 @@ impl App {
                 weak.upgrade().zip(screen.upgrade()).inspect(|(card, screen)| card.fit(width, screen.height()));
             });
         });
-        shelves.append(&header("Library").0);
+        let (header, _, order_name) = header("Library");
+        shelves.append(&header);
         shelves.append(&search);
         shelves.append(&room);
         shelves.append(&both);
-        shelves.append(&named_hint("enter opens · / search · n article · esc back · q quits"));
+        let library_hint = foot("status");
+        shelves.append(&library_hint);
 
         let problem = gtk::Label::builder().wrap(true).css_classes(["empty"]).focusable(true).build();
         let stack = gtk::Stack::new();
@@ -289,6 +298,11 @@ impl App {
             saved: RefCell::default(),
             filled: Cell::default(),
             entries: RefCell::default(),
+            listed: RefCell::default(),
+            order: Cell::new(Order::Title),
+            chance: RefCell::default(),
+            order_name,
+            library_hint,
             reader: RefCell::default(),
         });
         slot.replace(Rc::downgrade(&this));
@@ -307,14 +321,14 @@ impl App {
         let weak = Rc::downgrade(self);
         self.list.connect_row_activated(move |_, row| {
             let Some(app) = weak.upgrade() else { return };
-            let path = app.entries.borrow().get(row.index() as usize).map(|e| e.path.clone());
+            let path = app.listed.borrow().get(row.index() as usize).map(|e| e.path.clone());
             path.inspect(|path| app.read(path));
         });
         let weak = Rc::downgrade(self);
         self.list.set_filter_func(move |row| {
             let Some(app) = weak.upgrade() else { return true };
             let wanted = app.search.text().to_lowercase();
-            app.entries.borrow().get(row.index() as usize).is_some_and(|e| {
+            app.listed.borrow().get(row.index() as usize).is_some_and(|e| {
                 let text = format!("{} {} {}", e.title, e.author, shelf_name(&e.shelf)).to_lowercase();
                 wanted.split_whitespace().all(|word| text.contains(word))
             })
@@ -322,7 +336,10 @@ impl App {
         let weak = Rc::downgrade(self);
         self.list.set_header_func(move |row, before| {
             let Some(app) = weak.upgrade() else { return };
-            let entries = app.entries.borrow();
+            if app.order.get() != Order::Title {
+                return row.set_header(gtk::Widget::NONE);
+            }
+            let entries = app.listed.borrow();
             let shelf = |row: &gtk::ListBoxRow| entries.get(row.index() as usize).map(|e| e.shelf.clone());
             let name = shelf(row).filter(|_| before.is_none_or(|before| shelf(before) != shelf(row)));
             let header = name.map(|name| if name.is_empty() { label(&library::tilde(&library::folder()), "shelf") } else { label(shelf_name(&name), "shelf") });
@@ -547,6 +564,12 @@ impl App {
         }
         let screen = self.stack.visible_child_name();
         let in_library = screen.as_deref() == Some("library");
+        if in_library && matches!(key, Key::Tab | Key::ISO_Left_Tab) {
+            self.order.set(self.order.get().moved(if key == Key::Tab { 1 } else { -1 }));
+            self.fill_library();
+            self.focus_first_match();
+            return true;
+        }
         if in_library && self.search.focus_child().is_some() {
             match key {
                 Key::Escape => {
@@ -601,6 +624,12 @@ impl App {
             return true;
         }
         match key {
+            Key::r if in_library && self.order.get() == Order::Shuffled => {
+                self.chance.take();
+                self.fill_library();
+                self.focus_first_match();
+                true
+            }
             Key::n => {
                 self.ask_link();
                 true
@@ -813,10 +842,31 @@ impl App {
 
         // The row in use is about to go, and the focus with it.
         let focused = self.list.focus_child().and_downcast::<gtk::ListBoxRow>().map(|row| row.index());
+        self.fill_library();
+        if let Some(focused) = focused {
+            let last = self.entries.borrow().len() as i32 - 1;
+            self.list.row_at_index(focused.min(last)).inspect(|row| {
+                row.grab_focus();
+            });
+        }
+    }
+
+    /// Lists the books in the chosen order.
+    fn fill_library(self: &Rc<Self>) {
+        let order = self.order.get();
+        self.order_name.set_text(order.name());
+        // The shelves' names bring their own.
+        self.list.set_margin_top(if order == Order::Title { 0 } else { 12 });
+        self.library_hint.set_markup(&panel::hint(if order == Order::Shuffled {
+            tr("enter opens · tab order · r shuffles again · / search · n article · esc back · q quits")
+        } else {
+            tr("enter opens · tab order · / search · n article · esc back · q quits")
+        }));
         self.list.remove_all();
+        self.listed.replace(library::ordered(&self.entries.borrow(), order, &self.chance.borrow()));
         // GTK removes the placeholder along with the rows.
         self.list.set_placeholder(Some(&self.nothing));
-        for entry in &*self.entries.borrow() {
+        for entry in &*self.listed.borrow() {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
             let text = label("", "text");
             let [title, author] = [&entry.title, entry.error.as_ref().unwrap_or(&entry.author)].map(|text| glib::markup_escape_text(text));
@@ -833,12 +883,6 @@ impl App {
                 weak.upgrade().filter(|_| row.has_focus()).inspect(|app| app.show_card(row));
             });
             self.list.append(&row);
-        }
-        if let Some(focused) = focused {
-            let last = self.entries.borrow().len() as i32 - 1;
-            self.list.row_at_index(focused.min(last)).inspect(|row| {
-                row.grab_focus();
-            });
         }
     }
 
@@ -874,7 +918,7 @@ impl App {
     }
 
     fn show_card(&self, row: &gtk::ListBoxRow) {
-        if let Some(entry) = self.entries.borrow().get(row.index() as usize) {
+        if let Some(entry) = self.listed.borrow().get(row.index() as usize) {
             let (blocks, done) = self.home.about_book(entry);
             self.card.show(entry, blocks, &done);
         }
