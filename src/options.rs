@@ -295,7 +295,7 @@ impl Options {
                 let y = 26.0 + write("left", 26.0, 34.0, true) + 10.0;
                 write(MEANINGS[settings.chosen(settings::TRANSLATION_ROW)], y, 18.0, false);
             }
-            settings::ASSISTANT => {
+            settings::ASSISTANT | settings::AI_LANGUAGE => {
                 let mut y = 26.0;
                 y += write(tr("I went to the woods because I wished to live deliberately, to front only the essential facts of life."), y, 17.0, true) + 18.0;
                 write(tr("To front is to face: he wants to deal only with what matters."), y, 17.0, false);

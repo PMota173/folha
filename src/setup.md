@@ -11,6 +11,7 @@ Run `{folha} config` first. It lists every setting with its options and what is 
 - `summary`: whether it asks for a summary at the end of each chapter or only with the `r` key.
 - `translation`: the language for the dictionary and for translated passages. Tell them to press `a`, open "Dictionaries" and press enter on theirs to download it.
 - `assistant`: which AI explains passages.
+- `ai_language`: any language, for the AI to explain and translate in. Empty, "", it explains in the language of the app and translates into `translation`.
 
 Ask one thing at a time, starting with what they like to read and how. Suggest something concrete and change it when they agree. Skip what they don't care about.
 
