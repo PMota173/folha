@@ -126,7 +126,7 @@ pub fn about(row: usize) -> &'static str {
         "The keys that work on the page, under it.",
         "h j k l work as arrows in the whole app. The arrows still work.",
         "The language of the app.",
-        "For the dictionary and for what the AI translates.",
+        "For the dictionary, and for the AI if it has no language of its own.",
         "Whether it opens by itself when a chapter ends.",
         "Where folha looks for books, and keeps the ones you drop on it.",
         "Highlights and summaries go here, in one Markdown file for each book.",

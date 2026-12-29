@@ -17,6 +17,9 @@ const WORLD: &str = "folha";
 const POLICY: &str = "default-src 'none'; img-src folha: data:; font-src folha: data:; \
     style-src folha: data: 'unsafe-inline'; media-src folha: data:";
 
+/// How long a page may take before folha says that something is wrong. The web view can freeze without an error.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 /// The page on screen, in offsets into the chapter's text.
 #[derive(Clone, Default)]
 struct Page {
@@ -129,6 +132,10 @@ pub struct Reader {
     chapter: Cell<usize>,
     /// Between asking for a chapter and hearing back from it.
     loading: Cell<bool>,
+    /// Says that the page isn't coming, in its place.
+    late: gtk::Label,
+    /// How many pages were asked for, to know which one a wait was for.
+    loads: Cell<usize>,
     /// Where the web view finds this book. WebKit keeps pictures by address, and books repeat names like cover.jpg.
     address: String,
     page: RefCell<Page>,
@@ -204,6 +211,13 @@ impl Reader {
         ribbon.update_property(&[gtk::accessible::Property::Label(tr("bookmarked"))]);
         ribbon.set_draw(|pen, width, height| draw_ribbon(pen, 2.0, 0.0, width - 4.0, height - 4.0));
         widget.add_overlay(&ribbon);
+        let late = gtk::Label::builder()
+            .label(format!("{}\n\n{}", tr("This page is taking too long."),
+                t!("If it doesn't come, close folha and open it again. If that keeps happening, please report it at {}", "\ngithub.com/PMota173/folha/issues")))
+            .max_width_chars(52)
+            .wrap(true).justify(gtk::Justification::Center).halign(gtk::Align::Center).valign(gtk::Align::Center)
+            .css_classes(["empty"]).can_target(false).visible(false).build();
+        widget.add_overlay(&late);
         let menu = foot("float");
         menu.set_halign(gtk::Align::Start);
         menu.set_valign(gtk::Align::Start);
@@ -248,6 +262,8 @@ impl Reader {
             widget,
             chapter: Cell::new(0),
             loading: Cell::new(false),
+            late,
+            loads: Cell::new(0),
             address: format!("folha://book-{}", OPENED.replace(OPENED.get() + 1)),
             page: RefCell::default(),
             marks: RefCell::new(marks),
@@ -349,6 +365,17 @@ impl Reader {
     fn load(&self, chapter: usize, target: &str) {
         self.chapter.set(chapter);
         self.loading.set(true);
+        self.late.set_visible(false);
+        let (address, load) = (self.address.clone(), self.loads.get() + 1);
+        self.loads.set(load);
+        glib::timeout_add_local_once(PATIENCE, move || {
+            let still = |reader: &Rc<Reader>| reader.address == address && reader.loads.get() == load && reader.loading.get();
+            if let Some(reader) = open_reader().filter(still) {
+                // The chapter before is still there, under the text.
+                reader.view.set_opacity(0.0);
+                reader.late.set_visible(true);
+            }
+        });
         let path = glib::Uri::escape_string(&self.book.borrow().spine[chapter], Some("/"), false);
         self.view.load_uri(&format!("{}/{path}{target}", self.address));
     }
@@ -1028,6 +1055,7 @@ impl Reader {
                 return;
             }
             self.loading.set(false);
+            self.late.set_visible(false);
             self.view.set_opacity(1.0);
             let number = |field: &str| message[field].as_u64().unwrap_or(0);
             let here = Page {
