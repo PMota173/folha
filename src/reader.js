@@ -2,7 +2,7 @@
 // The position is an offset into the chapter's text, so it survives any change of layout.
 (() => {
   const send = (message) =>
-    webkit.messageHandlers.folha.postMessage(JSON.stringify({ path: location.pathname, ...message }));
+    webkit.messageHandlers.folha.postMessage(JSON.stringify({ from: location.href, path: location.pathname, ...message }));
   const range = document.createRange();
   let page = 0, pages = 1, offset = 0, fresh = true;
 
@@ -362,6 +362,26 @@
   }
   document.addEventListener("selectionchange", paint);
 
+  // A word as keyboards type it finds the printed one: straight quotes the curly ones, and a plain letter the accented ones.
+  // The text itself stays as it is, or the offsets would move.
+  const accented = new Map();
+  for (let code = 0xc0; code < 0x1f00; code += code === 0x24f ? 0x1e00 - 0x24f : 1) {
+    const letter = String.fromCharCode(code), plain = letter.normalize("NFD")[0].toLowerCase();
+    if (plain !== letter.toLowerCase()) accented.set(plain, (accented.get(plain) ?? "") + letter);
+  }
+  const printed = { "'": "['‘’ʼ]", '"': '["“”„«»]', "-": "[-‐‑]" };
+  const literal = (text) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+  // Some letters of Bengali, Hindi and Hebrew change when they are put together, so the word is also searched as it came.
+  function likeTyped(word) {
+    return [...word.normalize("NFC")].map((letter) => {
+      if (printed[letter]) return printed[letter];
+      const others = accented.get(letter.toLowerCase());
+      if (others) return `[${letter}${others}]\\p{M}*`;
+      const apart = letter.normalize("NFD");
+      return apart === letter ? literal(letter) : `(?:${letter}|${apart})`;
+    }).join("\u00ad?");
+  }
+
   const ready = () => "folha" in document.documentElement.dataset;
 
   globalThis.folha = {
@@ -453,19 +473,19 @@
       painted = highlights.map(([from, length]) => rangeAt(from, length)).filter(Boolean);
       paint();
     },
-    // How many of these elements, in order, start on this page or before it.
-    reached(ids) {
+    // How many of these elements, in order, start on this page or before it. Without this page, only before it.
+    reached(ids, here = true) {
       const origin = left();
       const after = ids.findIndex((id) => {
         const element = id && document.getElementById(id);
-        return element && column(element.getBoundingClientRect().left, origin) > page;
+        const at = element ? column(element.getBoundingClientRect().left, origin) : 0;
+        return here ? at > page : at >= page;
       });
       return after < 0 ? ids.length : after;
     },
     // Chapters are parsed like the page is, so that offsets match.
     search(chapters, words, limit) {
-      const pattern = words.trim().split(/\s+/).map((word) => word.replace(/[^\p{L}\p{N}]/gu, "\\$&"));
-      const wanted = new RegExp(pattern.join("\\s+"), "gi");
+      const wanted = new RegExp([likeTyped, literal].map((as) => words.trim().split(/\s+/).map(as).join("\\s+")).join("|"), "giu");
       const hits = [];
       for (const [chapter, mime, source] of chapters) {
         const body = new DOMParser().parseFromString(source, mime).body;
