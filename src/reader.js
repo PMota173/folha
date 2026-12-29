@@ -473,12 +473,13 @@
       painted = highlights.map(([from, length]) => rangeAt(from, length)).filter(Boolean);
       paint();
     },
-    // How many of these elements, in order, start on this page or before it.
-    reached(ids) {
+    // How many of these elements, in order, start on this page or before it. Without this page, only before it.
+    reached(ids, here = true) {
       const origin = left();
       const after = ids.findIndex((id) => {
         const element = id && document.getElementById(id);
-        return element && column(element.getBoundingClientRect().left, origin) > page;
+        const at = element ? column(element.getBoundingClientRect().left, origin) : 0;
+        return here ? at > page : at >= page;
       });
       return after < 0 ? ids.length : after;
     },

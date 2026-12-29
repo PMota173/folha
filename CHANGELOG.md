@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `shift →` and `shift ←` follow the contents. In books with many chapters in one file, such as those from Project Gutenberg, they skipped dozens at once.
+- Books with all the chapters under their title in the contents are divided into those chapters.
 - At some window widths, the keys below the page broke into a second line, and the page changed size while you read.
 - Search finds words as you type them: `didn't` finds “didn’t”, and `voce` finds “você”. In the library too.
 - When your books folder is on a disk that isn't connected, or changed its name, folha says so instead of "no books yet".
