@@ -231,8 +231,8 @@ const shelf = (() => {
     put(boxFront(), box, BOX);
   }
   function turn(now) {
-    // From where each book is, so that a quick mouse never makes one jump.
-    const near = 1 - Math.exp(-Math.min(50, now - last) / 75);
+    // From where each book is, so that a quick mouse never makes one jump. A tap opens one at a time, and can take longer.
+    const near = 1 - Math.exp(-Math.min(50, now - last) / (touch ? 150 : 75));
     last = now;
     let moving = false;
     open.forEach((turned, i) => {
@@ -278,36 +278,22 @@ const shelf = (() => {
     if (x >= boxAt()) return show(BOOKS.length + articleAt(x - boxAt()), still);
     const i = BOOKS.findIndex(([spine, cover], i) => (x -= i === book ? cover + SHADOW + AFTER_COVER : spine + AFTER_SPINE) < 0);
     if (i < 0) return;
-    if (room() > 0) goTo(stops()[i]);
     show(i, still);
+    reveal(i);
   });
-  // On a phone the row scrolls, and each book opens when it gets to the left, where the first one is.
-  const room = () => element.scrollWidth - element.clientWidth;
-  const stops = () => {
-    const scale = canvas.clientHeight / TALL, fit = Math.min(1, room() / (lefts.at(-1) * scale));
-    return lefts.map((left) => left * scale * fit);
-  };
-  let going = false;
-  const goTo = (left) => {
-    if (Math.abs(left - element.scrollLeft) < 1) return;
-    going = true;
+  // On a phone the row scrolls: an opened cover has to be whole in view.
+  const reveal = (i) => {
+    const scale = canvas.clientHeight / TALL, side = canvas.offsetLeft - element.offsetLeft;
+    const [from, to] = i < BOOKS.length ? [lefts[i], lefts[i] + BOOKS[i][1] + SHADOW] : [boxAt(), boxAt() + BOX];
+    const left = Math.min(from * scale, Math.max(element.scrollLeft, to * scale + 2 * side - element.clientWidth));
     element.scrollTo({ left, behavior: still ? "instant" : "smooth" });
   };
-  const nearest = () => stops().reduce((best, stop, i, all) => (Math.abs(stop - element.scrollLeft) < Math.abs(all[best] - element.scrollLeft) ? i : best), 0);
-  element.addEventListener("scroll", () => { if (room() > 0 && !going) show(nearest(), still); }, { passive: true });
-  element.addEventListener("pointerdown", () => (going = false));
-  // It stops with the cover whole, but the articles after the last book can stay in view.
-  element.addEventListener("scrollend", () => {
-    const arrived = going;
-    going = false;
-    if (!arrived && room() > 0 && element.scrollLeft < stops().at(-1)) goTo(stops()[nearest()]);
-  });
   element.addEventListener("keydown", (event) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
     if (!step || event.ctrlKey || event.altKey || event.metaKey) return;
     event.preventDefault();
     show(Math.min(open.length - 1, Math.max(0, front + step)), still);
-    if (room() > 0) goTo(stops()[front] ?? room());
+    reveal(front);
   });
 
   // As many pixels as the screen gives it, or the browser would resize the dots.
