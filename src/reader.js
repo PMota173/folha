@@ -285,24 +285,54 @@
     return text.length > limit ? text.slice(0, limit).trimEnd() + "…" : text;
   }
 
+  // The book's own style rules, also the ones inside others.
+  function* rulesIn(rules) {
+    for (const rule of rules) {
+      if (rule.selectorText) yield rule;
+      else try { yield* rulesIn((rule.styleSheet ?? rule).cssRules ?? []); } catch { /* Not a sheet of ours to read. */ }
+    }
+  }
+  function* bookRules() {
+    for (const sheet of document.styleSheets) try { yield* rulesIn(sheet.cssRules); } catch { /* The same. */ }
+  }
+
+  // Some selectors, like the ones with a namespace, only work in a sheet.
+  function matching(selector) {
+    try { return [...document.body.querySelectorAll(selector)]; } catch { return []; }
+  }
+
+  // Text in fixed sizes would ignore the reader's: they become parts of it, as if the book had been made for the usual 16px.
+  const inRem = { px: 1 / 16, pt: 1 / 12, pc: 1, in: 6, cm: 6 / 2.54, mm: 6 / 25.4, q: 6 / 101.6 };
+  const named = { "xx-small": 9, "x-small": 10, small: 13, medium: 16, large: 18, "x-large": 24, "xx-large": 32, "xxx-large": 48 };
+  function freeSize(style) {
+    const size = style.fontSize.toLowerCase(), [, number, unit] = size.match(/^([\d.]+)([a-z]+)$/) ?? [];
+    const rem = named[size] / 16 || number * inRem[unit];
+    if (rem) style.setProperty("font-size", `${rem}rem`, style.getPropertyPriority("font-size"));
+  }
+  function freeSizes() {
+    // In a page of fixed size, the text has to fit its place. And in a drawing, the drawing.
+    if (/width\s*=\s*\d/i.test(document.querySelector("meta[name=viewport]")?.content ?? "")) return;
+    const drawings = document.body.querySelector("svg");
+    for (const rule of bookRules()) {
+      if (rule.style?.fontSize && !(drawings && matching(rule.selectorText).some((element) => element.closest("svg")))) freeSize(rule.style);
+    }
+    for (const element of document.body.querySelectorAll("[style*=font i]")) if (!element.closest("svg")) freeSize(element.style);
+    for (const element of document.body.querySelectorAll("font[size]")) {
+      const size = element.getAttribute("size").trim(), step = Number(size) + (/^[+-]/.test(size) ? 3 : 0);
+      if (step && !element.style.fontSize) element.style.fontSize = `${Object.values(named)[Math.min(7, Math.max(1, step))] / 16}rem`;
+    }
+  }
+
   // Books often mark code only with a font. Its name tells, since the font itself may be missing.
   function markCode() {
     const mono = /mono(?!type)|courier|consol|menlo|typewriter|^["']?ltype|inconsolata|(source|fira) ?code/i;
     const all = document.body.textContent.length;
-    const walk = (rules) => {
-      for (const rule of rules) {
-        const inside = rule.styleSheet ?? rule;
-        if (!rule.selectorText) {
-          if (inside.cssRules) walk(inside.cssRules);
-          continue;
-        }
-        if (!mono.test(rule.style.fontFamily)) continue;
-        const found = [...document.body.querySelectorAll(rule.selectorText)].filter((element) => !element.closest("pre, code, kbd, samp, tt"));
-        // A book all in such a font is only typewritten.
-        if (found.reduce((sum, element) => sum + element.textContent.length, 0) < all / 2) for (const element of found) element.dataset.code = "";
-      }
-    };
-    for (const sheet of document.styleSheets) try { walk(sheet.cssRules); } catch { /* Not a sheet of ours to read. */ }
+    for (const rule of bookRules()) {
+      if (!mono.test(rule.style?.fontFamily)) continue;
+      const found = matching(rule.selectorText).filter((element) => !element.closest("pre, code, kbd, samp, tt"));
+      // A book all in such a font is only typewritten.
+      if (found.reduce((sum, element) => sum + element.textContent.length, 0) < all / 2) for (const element of found) element.dataset.code = "";
+    }
   }
 
   // A drawing is dark on a light ground. A cover, alone on its page, is a picture even if it is light.
@@ -570,6 +600,7 @@
   });
   loaded.then(() => {
     markCode();
+    freeSizes();
     ink();
     // Many books have titles that are only short paragraphs in bold.
     for (const bold of document.querySelectorAll("p > b:only-child, p > strong:only-child")) {

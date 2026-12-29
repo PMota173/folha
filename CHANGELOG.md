@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In some books, changing the text size only changed the margins: their text had a fixed size. Thanks to Colossse for telling.
 - Books in Hebrew and Arabic, and in vertical Japanese, showed only the first page of each chapter. Now all the pages can be read. Vertical text is shown across for now.
 - Books whose pages are drawings that fill the page were blank with the figures in the theme's ink.
 - A click inside a chosen passage closes its menu too, and the menu no longer appears while a sheet is open.
