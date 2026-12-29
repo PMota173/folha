@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- At some window widths, the keys below the page broke into a second line, and the page changed size while you read.
 - Search finds words as you type them: `didn't` finds “didn’t”, and `voce` finds “você”. In the library too.
 - When your books folder is on a disk that isn't connected, or changed its name, folha says so instead of "no books yet".
 - With no books, `esc` didn't leave the library.
