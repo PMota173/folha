@@ -1049,7 +1049,8 @@ impl Reader {
             self.chosen_at.set(Some(std::array::from_fn(|i| at.get(i).and_then(Value::as_f64).unwrap_or(0.0) as i32)));
             self.show_menu();
         } else if let Some(picked) = message["picked"].as_bool() {
-            self.choosing.set(picked);
+            // With a sheet open, the keys are for it.
+            self.choosing.set(picked && !self.panel.is_open() && !self.answer.is_open());
             self.show_status();
         } else if let Some(word) = message["word"].as_str() {
             self.show_dictionary(word);

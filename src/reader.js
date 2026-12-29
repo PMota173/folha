@@ -341,7 +341,7 @@
         `<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer>` +
         ["R", "G", "B"].map((part, i) => `<feFunc${part} type="table" tableValues="${table(from[i], to[i], gain)}"/>`).join("") +
         "</feComponentTransfer></filter>";
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" id="folha-ink" width="0" height="0" style="position:absolute">` +
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" id="folha-ink" style="position:absolute!important;width:0!important;height:0!important">` +
         filter("folha-drawing", colors, 1.7) + filter("folha-photo", tones, 1) + "</svg>";
       document.documentElement.append(document.importNode(new DOMParser().parseFromString(svg, "image/svg+xml").documentElement, true));
     }
@@ -508,8 +508,11 @@
   // Choosing with the mouse ends like choosing with the keys. Two clicks are for the dictionary.
   document.addEventListener("mousedown", drop);
   document.addEventListener("mouseup", (event) => {
-    if (event.button || event.detail > 1 || !ready() || !getSelection().toString().trim()) return;
-    if (folha.choose(true)) send({ picked: true });
+    if (event.button || event.detail > 1 || !ready()) return;
+    // A click inside the selection only undoes it after this.
+    setTimeout(() => {
+      if (getSelection().toString().trim() && folha.choose(true)) send({ picked: true });
+    });
   });
 
   document.addEventListener("dblclick", () => {

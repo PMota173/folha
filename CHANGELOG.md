@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Books whose pages are drawings that fill the page were blank with the figures in the theme's ink.
+- A click inside a chosen passage closes its menu too, and the menu no longer appears while a sheet is open.
+
 ## 0.2.3
 
 - In the library, `tab` changes the order: by title, recently added, recently read or shuffled. `r` shuffles again.
