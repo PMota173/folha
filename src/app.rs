@@ -448,7 +448,8 @@ impl App {
         let weak = Rc::downgrade(self);
         drop.connect_drop(move |_, files, _, _| {
             let files = files.get::<gdk::FileList>().map(|files| files.files()).unwrap_or_default();
-            weak.upgrade().inspect(|app| app.add_books(files.iter().filter_map(|file| file.path()).collect())).is_some()
+            let files = files.iter().filter_map(|file| file.path()).collect();
+            weak.upgrade().inspect(|app| app.receive_books(files)).is_some()
         });
         self.window.add_controller(drop);
 
@@ -653,6 +654,28 @@ impl App {
         let weak = Rc::downgrade(self);
         glib::timeout_add_local_once(std::time::Duration::from_secs(5), move || {
             weak.upgrade().filter(|app| app.notices.get() == mine).inspect(|app| app.notice.set_visible(false));
+        });
+    }
+
+    /// Books dropped on the window. Some file managers don't lend them to a Flatpak, that sees only a few folders: the
+    /// dialog does.
+    fn receive_books(self: &Rc<Self>, files: Vec<PathBuf>) {
+        let (hidden, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| state::in_flatpak() && !file.exists());
+        if !files.is_empty() {
+            self.add_books(files);
+        }
+        let Some(folder) = hidden.first().and_then(|file| file.parent()) else { return };
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some("EPUB"));
+        filter.add_suffix("epub");
+        let dialog = gtk::FileDialog::builder().title(tr("Choose the books to add")).modal(true).default_filter(&filter).build();
+        dialog.set_initial_folder(Some(&gio::File::for_path(folder)));
+        self.say(tr("Flatpak hides that folder from folha. Choose the books in the window that opens."));
+        let app = self.clone();
+        dialog.open_multiple(Some(&self.window), gio::Cancellable::NONE, move |chosen| match chosen {
+            Ok(chosen) => app.add_books(chosen.iter::<gio::File>().flatten().filter_map(|file| file.path()).collect()),
+            Err(e) if e.matches(gtk::DialogError::Dismissed) => {}
+            Err(e) => app.say(&t!("I couldn't open the file: {}", e.message())),
         });
     }
 
