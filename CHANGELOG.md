@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Books whose pages are drawings that fill the page were blank with the figures in the theme's ink.
+- A click inside a chosen passage closes its menu too, and the menu no longer appears while a sheet is open.
 - `shift →` and `shift ←` follow the contents. In books with many chapters in one file, such as those from Project Gutenberg, they skipped dozens at once.
 - Books with all the chapters under their title in the contents are divided into those chapters.
 - At some window widths, the keys below the page broke into a second line, and the page changed size while you read.
