@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Books in Hebrew and Arabic, and in vertical Japanese, showed only the first page of each chapter. Now all the pages can be read. Vertical text is shown across for now.
+
 ## 0.2.3
 
 - In the library, `tab` changes the order: by title, recently added, recently read or shuffled. `r` shuffles again.
