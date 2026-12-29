@@ -18,7 +18,8 @@ h1 { font-size: clamp(34px, 4.7vw, 56px); letter-spacing: -.03em; }
 h2 { font-size: clamp(25px, 2.8vw, 34px); letter-spacing: -.02em; }
 p { max-width: 60ch; }
 kbd { font: inherit; font-weight: 700; border: 2px solid; padding: 0 .35em; }
-.wide { width: min(1192px, 100% - 40px); margin-inline: auto; }
+.wide { width: min(1192px, 100% - 2 * var(--side)); margin-inline: auto; }
+.touch, .button.touch { display: none; }
 
 header { display: flex; justify-content: space-between; padding: 20px 0; font-size: 20px; }
 nav a { margin-left: 22px; }
@@ -169,25 +170,78 @@ pre button { position: absolute; right: 18px; inset-block: 0; margin: auto 0; he
 
 footer { padding: 28px 0 50px; font-size: 16px; }
 
+/* A finger: no keys to press and nothing to paste, and what can be touched is at least 44px. */
+@media (pointer: coarse) {
+  .touch { display: revert; }
+  .button.touch { display: inline-block; }
+  .mouse { display: none; }
+  a, button, label { touch-action: manipulation; }
+  .button, button, label { user-select: none; -webkit-user-select: none; }
+  header { padding: 8px 0; align-items: center; }
+  nav a { display: inline-block; padding: 11px 0; }
+  .shelf { width: auto; margin-right: var(--side); }
+  .themes { padding-top: 40px; }
+  #spines span { font-size: 14px; }
+  .bar > span, .bar > a, .bar button { padding-block: 11px; }
+  /* The last sentence is long, and the page has to fit on the screen. */
+  #page p span:last-child { display: none; }
+  /* script.js follows the finger: Safari only drags a range by its thumb. */
+  .drag { padding: 12px 0 18px; touch-action: pan-y; }
+  .drag input { pointer-events: none; }
+  #chapters > div { cursor: auto; pointer-events: none; }
+  .later { margin-top: 90px; }
+  .later p { margin-top: 14px; }
+  .later .actions { margin: 24px 0 0; }
+  .star { margin: 76px auto; }
+  footer { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
+  footer p:first-child { line-height: 2.2; }
+  footer a, .later p a:not(.button) { padding-block: 13px; }
+}
+
+/* Smaller squares, or there is no room for the names. */
+@media (max-width: 1000px) {
+  #chapters span { gap: 1px; width: 149px; }
+  #chapters i { width: 4px; height: 8px; border-width: 1px 0 1px 1px; }
+}
 @media (max-width: 760px) {
   body { font-size: 17px; }
   .hero p { font-size: 18px; }
-  /* The row is wider than the screen, and scrolls. */
-  .shelf { width: auto; margin: 0; padding-left: 20px; overflow-x: auto; scrollbar-width: none; }
-  .shelf canvas { width: auto; height: 300px; }
+  h1 { font-size: min(34px, 8.2vw); }
+  .hero h1 { margin-top: 8px; }
+  /* The row is wider than the screen, and scrolls. The first cover fits whole in the first screen. */
+  .shelf { width: auto; margin: 0; padding-inline: 20px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .shelf canvas { width: auto; height: clamp(240px, 100svh - 350px, 380px); }
   .row { grid-template-columns: 1fr; margin-top: 76px; }
   .flip > :first-child { order: 0; }
   .demo { padding: 18px 14px 10px; }
   .demo .top b { font-size: 21px; }
   #page p { text-align: left; }
   #chapters { font-size: 13px; }
-  #chapters span { gap: 1px; width: 149px; }
-  #chapters i { width: 4px; height: 8px; border-width: 1px 0 1px 1px; }
   pre code { padding: 18px 18px 64px; }
   pre button { inset-block: auto 12px; right: 12px; }
   .more { margin-top: 84px; }
   .install { padding: 44px 0 30px; }
-  #spines span { border-width: 1px; padding: 5px 0; }
+  /* Two shelves, and each book is as wide as a finger. */
+  #spines { flex-wrap: wrap; gap: 34px 2px; margin-inline: -4px; clip-path: none; }
+  #spines label { flex: 0 0 calc((100% - 12px) / 7); height: calc(150px + var(--tall) * 1px); padding-top: 12px; }
+  #spines.waiting label { visibility: hidden; transform: none; }
+  #spines label:has(:checked) { height: 192px; }
+  #spines .board { display: block; flex: none; width: 100vw; margin: -34px 0 0 -16px; align-self: flex-start; }
+  #spines span { font-size: 14px; border-width: 1px; padding: 5px 1px; }
   .tabs > label { flex: 1; padding-inline: 8px; text-align: center; }
+  .tabs > label:last-of-type { margin-right: 0; }
+  .ask code { overflow-wrap: anywhere; }
+}
+/* On a narrow phone both buttons share a line. */
+@media (pointer: coarse) and (max-width: 480px) {
+  .hero .long, .hero .count { display: none; }
+  .hero .actions { gap: 8px; }
+  .hero .button > span, .star .button > span { padding-inline: 12px; }
+  .star { padding-inline: 16px; }
+}
+/* A phone on its side. */
+@media (pointer: coarse) and (max-height: 480px) {
+  .hero h1 { margin-top: 0; }
+  .hero .actions { margin: 14px 0 18px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }

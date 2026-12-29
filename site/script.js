@@ -349,6 +349,8 @@ THEMES.forEach(([name, paper, ink], i) => {
   const title = Object.assign(document.createElement("span"), { textContent: name });
   spine.append(input, title);
   document.getElementById("spines").append(spine);
+  // On a phone they take two shelves.
+  if (i === 6) document.getElementById("spines").append(Object.assign(document.createElement("div"), { className: "board" }));
 });
 wear(start);
 shelf.begin();
@@ -474,6 +476,7 @@ for (const ruler of document.querySelectorAll(".ruler[data-at]")) rule(ruler, [9
       sentence.classList.toggle("kept", kept.some((range) => inside(i, range)));
     });
     if (picked) hints(["enter", "highlights", keep], ["↑ ↓", "choose", () => move(1)], ["esc", "back", leave]);
+    else if (touch) bar.replaceChildren();
     else hints(["v", "highlight", pick]);
   }
   function pick() { picked = [0, 0]; show(); }
@@ -487,9 +490,19 @@ for (const ruler of document.querySelectorAll(".ruler[data-at]")) rule(ruler, [9
     const range = [Math.min(...picked), Math.max(...picked)];
     kept = kept.filter(([from, to]) => to < range[0] || from > range[1]).concat([range]).sort((a, b) => a[0] - b[0]);
     leave();
-    const link = Object.assign(document.createElement("a"), { href: "#highlights", textContent: "see it in your highlights" });
-    bar.append(link);
+    seeIt();
     list(range);
+  }
+  function seeIt() {
+    bar.append(Object.assign(document.createElement("a"), { href: "#highlights", textContent: "see it in your highlights" }));
+  }
+  /** A finger highlights with one tap, and the same tap takes it back. */
+  function tap(i) {
+    if (!kept.some((range) => inside(i, range))) { picked = [i, i]; return keep(); }
+    kept = kept.filter((range) => !inside(i, range));
+    leave();
+    if (kept.length) seeIt();
+    list();
   }
 
   function list(newest) {
@@ -505,7 +518,7 @@ for (const ruler of document.querySelectorAll(".ruler[data-at]")) rule(ruler, [9
       passage.append(Object.assign(document.createElement("span"), { textContent: "25%" }), text);
       return passage;
     });
-    document.getElementById("yours").replaceChildren(title, ruler, ...passages);
+    document.getElementById("yours").replaceChildren(...(kept.length ? [title, ruler, ...passages] : []));
     document.getElementById("passages").textContent = `${3 + kept.length} passages`;
   }
 
@@ -523,7 +536,7 @@ for (const ruler of document.querySelectorAll(".ruler[data-at]")) rule(ruler, [9
     // A finger scrolls, so it only taps.
     sentence.addEventListener("pointerdown", (event) => { if (event.pointerType === "mouse" && event.button === 0) { dragging = i; picked = [i, i]; show(); } });
     sentence.addEventListener("pointerenter", () => { if (dragging !== null) { picked = [dragging, i]; show(); } });
-    sentence.addEventListener("click", (event) => { if (event.pointerType !== "mouse") { picked = [i, i]; show(); } });
+    sentence.addEventListener("click", (event) => { if (touch) tap(i); else if (event.pointerType !== "mouse") { picked = [i, i]; show(); } });
   });
   addEventListener("pointerup", () => (dragging = null));
   addEventListener("pointercancel", () => (dragging = null));
@@ -537,7 +550,12 @@ for (const ruler of document.querySelectorAll(".ruler[data-at]")) rule(ruler, [9
   new ResizeObserver(measure).observe(text);
 
   rule(page.querySelector(".ruler"), walden, .25);
-  show();
+  if (touch) {
+    page.setAttribute("aria-label", "A page of Walden. Tap a sentence to highlight it.");
+    leave();
+    // The first one is already highlighted, to show what a tap does.
+    whenSeen(text, () => { if (!kept.length) tap(0); });
+  } else show();
 }
 
 { // The contents, filled up to where the ruler is.
@@ -571,7 +589,7 @@ for (const ruler of document.querySelectorAll(".ruler[data-at]")) rule(ruler, [9
       row.classList.toggle("now", row === now.row);
       squares.forEach((square, i) => square.classList.toggle("full", i < full));
     }
-    const left = at === PAGES ? "finished" : `~${time(now.start + now.pages - at)} left in the chapter · ~${time(PAGES - at)} in the book`;
+    const left = at === PAGES ? "finished" : `~${time(now.start + now.pages - at)} left in the chapter\u00a0· ~${time(PAGES - at)} in the book`;
     document.getElementById("read").textContent = `${percent}% of ${PAGES} pages`;
     document.getElementById("left").textContent = left;
     input.setAttribute("aria-valuetext", `${percent}%, ${now.name}, ${left}`);
@@ -582,6 +600,24 @@ for (const ruler of document.querySelectorAll(".ruler[data-at]")) rule(ruler, [9
   let frame = 0;
   const stop = () => { cancelAnimationFrame(frame); frame = -1; };
   input.addEventListener("input", () => { stop(); show(+input.value); });
+  // A finger drags anywhere on the ruler, and moving up or down still scrolls.
+  const drag = input.parentElement;
+  const follow = (event) => {
+    const { left, width } = ruler.getBoundingClientRect();
+    stop();
+    show(Math.round(PAGES * Math.min(1, Math.max(0, (event.clientX - left) / width))));
+  };
+  if (touch) {
+    let from = null, sideways = false;
+    drag.addEventListener("pointerdown", ({ clientX, clientY }) => { from = [clientX, clientY]; sideways = false; });
+    drag.addEventListener("pointermove", (event) => {
+      // Once it goes sideways, it is the ruler's.
+      if (from) sideways ||= Math.abs(event.clientX - from[0]) > Math.abs(event.clientY - from[1]);
+      if (from && sideways) follow(event);
+    });
+    for (const end of ["pointerup", "pointercancel"]) drag.addEventListener(end, () => (from = null));
+    drag.addEventListener("click", follow);
+  }
   if (still) show(stopAt);
   else {
     show(0);
