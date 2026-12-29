@@ -124,7 +124,7 @@ impl Home {
         let shelf = Shelf::new();
         widget.append(&shelf.widget);
         let empty = gtk::Label::builder()
-            .css_classes(["title"]).wrap(true).justify(gtk::Justification::Center)
+            .css_classes(["title"]).wrap(true).max_width_chars(64).justify(gtk::Justification::Center)
             .halign(gtk::Align::Center).valign(gtk::Align::Center).build();
         shelf.widget.add_overlay(&empty);
 
@@ -236,7 +236,7 @@ impl Home {
         let month = Period::this_month().span();
         let time = stats::totals(facts.readings.iter().filter(|r| month.contains(&r.at))).seconds;
         let details = [
-            if count.is_empty() { tr("no books yet").into() } else { count.join(", ") },
+            if count.is_empty() { tr(if library::is_missing() { "folder not found" } else { "no books yet" }).into() } else { count.join(", ") },
             if highlights > 0 { t!("{} saved", highlights) } else { tr("none yet").into() },
             if time > 0.0 { t!("{} this month", stats::duration(time)) } else { tr("nothing this month").into() },
             tr("paste a link").into(),
@@ -245,7 +245,11 @@ impl Home {
         for (drawer, detail) in self.drawers.iter().zip(&details) {
             drawer.detail.set_text(detail);
         }
-        self.empty.set_text(&t!("Drop .epub files here, or put them in {}.", library::tilde(&library::folder())));
+        self.empty.set_text(&if library::is_missing() {
+            tr("I can't find your books folder. If it is on another disk, connect it. If it changed its name, choose it again in the settings.").into()
+        } else {
+            t!("Drop .epub files here, or put them in {}.", library::tilde(&library::folder()))
+        });
         self.empty.set_visible(items.is_empty());
         self.facts.replace(facts);
         if again || *self.items.borrow() != items {

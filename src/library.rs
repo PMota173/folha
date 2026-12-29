@@ -1,4 +1,4 @@
-use std::{fs, hash::{BuildHasher, RandomState}, path::{Path, PathBuf}, sync::atomic::{AtomicUsize, Ordering}, time::SystemTime};
+use std::{ffi::OsString, fs, hash::{BuildHasher, RandomState}, os::unix::ffi::OsStringExt, path::{Path, PathBuf}, sync::atomic::{AtomicUsize, Ordering}, time::SystemTime};
 
 use gtk4::{gio, glib, prelude::*};
 
@@ -34,6 +34,25 @@ pub fn folder() -> PathBuf {
     chosen.unwrap_or_else(|| glib::home_dir().join("Books"))
 }
 
+/// Whether the reader's folder is out of reach: renamed, or on a disk that isn't connected.
+pub fn is_missing() -> bool {
+    let folder = folder();
+    folder != glib::home_dir().join("Books") && !folder.is_dir()
+}
+
+/// GIO writes as \xNN what isn't plain ASCII, and the zero at the end.
+fn unescape(text: &str) -> PathBuf {
+    let mut parts = text.split("\\x");
+    let mut bytes = parts.next().unwrap_or_default().as_bytes().to_vec();
+    for part in parts {
+        let code = part.get(..2).and_then(|code| u8::from_str_radix(code, 16).ok());
+        bytes.extend(code);
+        bytes.extend(part.as_bytes().iter().skip(if code.is_some() { 2 } else { 0 }));
+    }
+    bytes.retain(|byte| *byte != 0);
+    PathBuf::from(OsString::from_vec(bytes))
+}
+
 /// A path as people write it, with ~ for the home.
 pub fn tilde(path: &Path) -> String {
     // Flatpak lends the folders chosen in its dialog under another address, that knows the real one.
@@ -41,10 +60,12 @@ pub fn tilde(path: &Path) -> String {
     let real = || {
         let name = "xattr::document-portal.host-path";
         let info = gio::File::for_path(path).query_info(name, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE).ok()?;
-        Some(PathBuf::from(info.attribute_string(name)?.trim_end_matches("\\x00")))
+        Some(unescape(&info.attribute_string(name)?))
     };
     let real = lent.then(real).flatten();
-    let path = real.as_deref().unwrap_or(path);
+    // Out of reach, it doesn't tell: the name says more than an address that isn't the reader's.
+    let name = || path.file_name().filter(|_| lent && state::in_flatpak()).map(Path::new);
+    let path = real.as_deref().or_else(name).unwrap_or(path);
     match path.strip_prefix(glib::home_dir()) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
         Ok(rest) => format!("~/{}", rest.display()),
@@ -201,10 +222,22 @@ pub fn ordered(entries: &[Entry], order: Order, chance: &RandomState) -> Vec<Ent
     books
 }
 
+/// Text to search in, or for: without accents or capitals, and with the apostrophe that keyboards type.
+pub fn plain(text: &str) -> String {
+    let apart = glib::normalize(text, glib::NormalizeMode::Default);
+    apart.chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).flat_map(char::to_lowercase).map(|c| match c { '’' => '\'', 'ς' => 'σ', c => c }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{epub::tests::{CONTAINER, OPF, write_book}, state};
+
+    #[test]
+    fn reads_the_names_flatpak_gives() {
+        assert_eq!(unescape(r"/home/ana/Livros & Fic\xc3\xa7\xc3\xa3o\x00"), Path::new("/home/ana/Livros & Ficção"));
+        assert_eq!(unescape(r"/a\x5cx41/b\x"), Path::new(r"/a\x41/b"));
+    }
 
     #[test]
     fn finds_shelves_progress_and_broken_books() {
@@ -297,5 +330,12 @@ mod tests {
         });
         assert_eq!(fs::read_dir(&to).unwrap().count(), 8);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn searches_without_accents() {
+        assert_eq!(plain("Le Vrai RÉGIME d’Ação"), "le vrai regime d'acao");
+        assert_eq!(plain("Кий"), plain("КИЙ"));
+        assert_eq!(plain("Όμηρος"), plain("ΟΜΗΡΟΣ"));
     }
 }
