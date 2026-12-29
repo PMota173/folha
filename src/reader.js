@@ -370,13 +370,15 @@
     if (plain !== letter.toLowerCase()) accented.set(plain, (accented.get(plain) ?? "") + letter);
   }
   const printed = { "'": "['‘’ʼ]", '"': '["“”„«»]', "-": "[-‐‑]" };
+  const literal = (text) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+  // Some letters of Bengali, Hindi and Hebrew change when they are put together, so the word is also searched as it came.
   function likeTyped(word) {
     return [...word.normalize("NFC")].map((letter) => {
       if (printed[letter]) return printed[letter];
       const others = accented.get(letter.toLowerCase());
       if (others) return `[${letter}${others}]\\p{M}*`;
       const apart = letter.normalize("NFD");
-      return apart === letter ? letter.replace(/[\\^$.*+?()[\]{}|/]/, "\\$&") : `(?:${letter}|${apart})`;
+      return apart === letter ? literal(letter) : `(?:${letter}|${apart})`;
     }).join("\u00ad?");
   }
 
@@ -482,7 +484,7 @@
     },
     // Chapters are parsed like the page is, so that offsets match.
     search(chapters, words, limit) {
-      const wanted = new RegExp(words.trim().split(/\s+/).map(likeTyped).join("\\s+"), "giu");
+      const wanted = new RegExp([likeTyped, literal].map((as) => words.trim().split(/\s+/).map(as).join("\\s+")).join("|"), "giu");
       const hits = [];
       for (const [chapter, mime, source] of chapters) {
         const body = new DOMParser().parseFromString(source, mime).body;
