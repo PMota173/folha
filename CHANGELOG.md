@@ -8,6 +8,7 @@
 - In the Flatpak, dragging a book from a folder folha can't see gave an error in some file managers. Now a window opens in that folder for you to choose the book.
 - In the Flatpak, books could open as a blank page where the keys did nothing. It happened on computers with some web fonts, or with a font cache left by Chrome or Brave.
 - After one book, another could show the first one's cover and pictures, if their files had the same names.
+- Books added at the same time could spoil each other's copy. The original files were never touched.
 
 ## 0.2.2
 

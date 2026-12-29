@@ -1,4 +1,4 @@
-use std::{fs, hash::{BuildHasher, RandomState}, path::{Path, PathBuf}, time::SystemTime};
+use std::{fs, hash::{BuildHasher, RandomState}, path::{Path, PathBuf}, sync::atomic::{AtomicUsize, Ordering}, time::SystemTime};
 
 use gtk4::{gio, glib, prelude::*};
 
@@ -52,6 +52,12 @@ pub fn tilde(path: &Path) -> String {
     }
 }
 
+/// Where a book stays until it is whole. Each one has its own: two can arrive at once.
+fn unfinished(root: &Path) -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    root.join(format!(".folha-{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)))
+}
+
 /// A classic in the public domain for who has no books, in the app's language: its number in Project Gutenberg and its title.
 pub fn free_book() -> (u32, &'static str) {
     lang::pick([(205, "Walden"), (55752, "Dom Casmurro"), (2000, "Don Quijote")])
@@ -60,7 +66,7 @@ pub fn free_book() -> (u32, &'static str) {
 /// Downloads that book into the folder. Says its title and where it is.
 pub async fn download_free_book() -> Result<(String, PathBuf), String> {
     let root = folder();
-    let half = root.join(format!(".folha-{}.tmp", std::process::id()));
+    let half = unfinished(&root);
     fs::create_dir_all(&root).map_err(|e| t!("I couldn't save it: {}", e))?;
     let address = format!("https://www.gutenberg.org/ebooks/{}.epub3.images", free_book().0);
     let curl = ["curl", "-q", "--silent", "--fail", "--location", "--proto", "=https", "--connect-timeout", "15", "--speed-limit", "1",
@@ -92,7 +98,7 @@ pub fn add(root: &Path, file: &Path, known: &[Entry]) -> Result<(String, PathBuf
         return Ok((book.title, path, false));
     }
     // Under another name until it is whole: the folder may be read meanwhile.
-    let half = root.join(format!(".folha-{}.tmp", std::process::id()));
+    let half = unfinished(root);
     let copied = fs::create_dir_all(root).and_then(|()| fs::copy(file, &half)).and_then(|_| fs::rename(&half, &path));
     if let Err(e) = copied {
         fs::remove_file(half).ok();
@@ -268,5 +274,28 @@ mod tests {
     fn the_orders_go_around_both_ways() {
         assert_eq!([1, 2, 3, 4].map(|step| Order::Title.moved(step)), [Order::Added, Order::Read, Order::Shuffled, Order::Title]);
         assert_eq!(Order::Title.moved(-1), Order::Shuffled);
+    }
+
+    #[test]
+    fn copies_books_that_arrive_together() {
+        let root = std::env::temp_dir().join(format!("folha-together-{}", std::process::id()));
+        let from = root.join("from");
+        fs::create_dir_all(&from).unwrap();
+        let books: Vec<_> = (0..8).map(|n| {
+            let text = format!("<p>{}</p>", n.to_string().repeat(500_000 * (n + 1)));
+            let file = from.join(format!("{n}.epub"));
+            fs::rename(write_book(&format!("together-{n}"), &[CONTAINER, OPF, ("OPS/cap um.xhtml", &text)]), &file).unwrap();
+            file
+        }).collect();
+        let to = root.join("to");
+        std::thread::scope(|all| for book in &books {
+            let to = &to;
+            all.spawn(move || {
+                let (_, path, new) = add(to, book, &[]).unwrap();
+                assert!(new && fs::read(path).unwrap() == fs::read(book).unwrap());
+            });
+        });
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 8);
+        fs::remove_dir_all(root).unwrap();
     }
 }

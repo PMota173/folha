@@ -843,7 +843,8 @@ impl App {
         let state = state::load(&state::file()).unwrap_or_default();
         let entries = library::scan(&library::folder(), &state);
         self.welcome.set_books(entries.iter().filter(|entry| entry.error.is_none()).count(), library::tilde(&library::folder()));
-        let same = !again && *self.entries.borrow() == entries;
+        // With no books, the first time is already the same as nothing, and the screen still has to be filled.
+        let same = !again && *self.entries.borrow() == entries && !self.library_hint.text().is_empty();
         let quote = quote_of_the_day(&entries, &state);
         let theme = [(tr("Theme"), tr(theme::NAMES[theme::chosen()]))];
         let settings: Vec<_> = theme.into_iter().chain(self.settings.get().rows()).map(|(name, value)| format!("{} {value}", name.to_lowercase())).collect();
