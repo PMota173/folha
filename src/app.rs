@@ -327,9 +327,9 @@ impl App {
         let weak = Rc::downgrade(self);
         self.list.set_filter_func(move |row| {
             let Some(app) = weak.upgrade() else { return true };
-            let wanted = app.search.text().to_lowercase();
+            let wanted = library::plain(&app.search.text());
             app.listed.borrow().get(row.index() as usize).is_some_and(|e| {
-                let text = format!("{} {} {}", e.title, e.author, shelf_name(&e.shelf)).to_lowercase();
+                let text = library::plain(&format!("{} {} {}", e.title, e.author, shelf_name(&e.shelf)));
                 wanted.split_whitespace().all(|word| text.contains(word))
             })
         });
@@ -576,6 +576,10 @@ impl App {
                 Key::Escape => {
                     self.search.set_text("");
                     self.focus_first_match();
+                    // Without books there is nowhere else to go.
+                    if self.first_match().is_none() {
+                        self.show_home();
+                    }
                 }
                 Key::Down => self.focus_first_match(),
                 _ => return false,

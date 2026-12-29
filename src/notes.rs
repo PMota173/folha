@@ -7,9 +7,9 @@ use serde_json::Value;
 
 use crate::{lang::{self, tr}, markdown, state::{self, Highlight, Summary}};
 
-/// Where the notes go. None until the reader chooses.
+/// Where the notes go. None until the reader chooses. A choice made without Flatpak may be out of its reach.
 pub fn folder() -> Option<PathBuf> {
-    state::load(&state::file()).unwrap_or_default().name("notes").map(PathBuf::from)
+    state::load(&state::file()).unwrap_or_default().name("notes").map(PathBuf::from).filter(|folder| !state::vanishes(folder))
 }
 
 fn plain(text: &str) -> String {

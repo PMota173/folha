@@ -1041,8 +1041,8 @@ impl Reader {
 
     fn message(self: &Rc<Self>, message: &Value) {
         let path = book_path(message["path"].as_str().unwrap_or_default());
-        // A page we already left may still have something to say.
-        if self.book.borrow().spine[self.chapter.get()] != path {
+        // A page we already left may still have something to say, even one of another book with the same names.
+        if !self.owns(message["from"].as_str().unwrap_or_default()) || self.book.borrow().spine[self.chapter.get()] != path {
             return;
         }
         if let Some(step) = message["turn"].as_i64() {
@@ -1185,8 +1185,9 @@ impl Reader {
         self.status.set_text(&page.status);
         self.left.set_visible(!keys);
         self.left.set_text(&self.time_left.get().map_or(String::new(), |left| t!("~{} left", stats::duration(left.max(60.0)))));
-        // The padding, the space between the two, and the numbers.
-        let room = || self.layout.width() - 48 - 28 - self.status.measure(gtk::Orientation::Horizontal, -1).1;
+        // The padding, the space between the two, and the numbers with the unseen arrow beside them.
+        let end = self.status.parent();
+        let room = || self.layout.width() - 48 - 28 - end.as_ref().map_or(0, |end| end.measure(gtk::Orientation::Horizontal, -1).1);
         let fits = |text: &str| self.bar.create_pango_layout(Some(text)).pixel_size().0 <= room();
         if self.choosing.get() {
             self.status.set_text("");
