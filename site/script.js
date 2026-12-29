@@ -16,6 +16,7 @@ const COATS = [
 ];
 const root = document.documentElement;
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const touch = matchMedia("(pointer: coarse)").matches;
 
 /** The home's shelf, drawn like in src/shelf.rs and src/pen.rs. */
 const shelf = (() => {
@@ -43,11 +44,11 @@ const shelf = (() => {
   // From the spine, 0, to the cover, 1; and how far the articles, which come after the books, are out of their box.
   const open = [...BOOKS, ...ARTICLES].map(() => 0);
 
-  // The gray covers side by side, twice as big.
+  // The gray covers side by side, twice as big, or a bit less for a phone.
   let covers = null, drawn = {};
   const redraw = () => { drawn = {}; draw(); };
   const ready = Promise.all([
-    fetch("img/covers.webp").then((answer) => answer.blob()).then(createImageBitmap).then((image) => (covers = image)),
+    fetch(touch ? "img/covers-phone.webp" : "img/covers.webp").then((answer) => answer.blob()).then(createImageBitmap).then((image) => (covers = image)),
     document.fonts.load('700 22px "Courier Prime"'), document.fonts.load('14px "Courier Prime"'),
   ]).catch(() => {}).then(redraw);
 
@@ -148,8 +149,10 @@ const shelf = (() => {
 
   function cover(i) {
     const [, wide, , , , , read] = BOOKS[i];
-    return piece(`cover ${i}`, wide + SHADOW, ({ brush, box, grain, clear, frame, pattern, ribbon }) => {
+    return piece(`cover ${i}`, wide + SHADOW, ({ brush, box, grain: coarse, clear, frame, pattern, ribbon }) => {
       const tall = TALL - ABOVE;
+      // A phone's cover is small and its pixels too: finer dots, or the titles can't be read.
+      const grain = touch ? Math.max(1, Math.round(coarse / 2.1)) : coarse;
       pattern(GRAY, SHADOW, ABOVE + SHADOW, wide, tall - SHADOW);
       clear(0, ABOVE, wide, tall);
       if (covers) {
@@ -158,7 +161,8 @@ const shelf = (() => {
         const press = small.getContext("2d", { willReadFrequently: true });
         press.imageSmoothingQuality = "high";
         const before = BOOKS.slice(0, i).reduce((sum, book) => sum + book[1], 0);
-        press.drawImage(covers, before * 2, 0, wide * 2, covers.height, 0, 0, small.width, small.height);
+        const size = covers.height / tall;
+        press.drawImage(covers, before * size, 0, wide * size, covers.height, 0, 0, small.width, small.height);
         const image = press.getImageData(0, 0, small.width, small.height);
         dots(image);
         press.putImageData(image, 0, 0);
@@ -254,12 +258,9 @@ const shelf = (() => {
   }
 
   // Each book answers to a fixed strip, always inside its open cover: the books move, but the choice doesn't shake.
-  const strips = (() => {
-    let x = 0;
-    const lefts = BOOKS.map(([wide]) => { const left = x; x += wide + AFTER_SPINE; return left; });
-    const end = lefts.at(-1) + BOOKS.at(-1)[1];
-    return lefts.map((left) => (left * end) / x);
-  })();
+  let row = 0;
+  const lefts = BOOKS.map(([wide]) => { const left = row; row += wide + AFTER_SPINE; return left; });
+  const strips = lefts.map((left) => (left * (lefts.at(-1) + BOOKS.at(-1)[1])) / row);
   const place = (event) => (event.clientX - canvas.getBoundingClientRect().left) * TALL / canvas.clientHeight;
   const boxAt = () => canvas.clientWidth * TALL / canvas.clientHeight - BOX;
   const articleAt = (x) => Math.min(ARTICLES.length - 1, Math.max(0, Math.floor((x - 12) / 35)));
@@ -274,15 +275,39 @@ const shelf = (() => {
   element.addEventListener("click", (event) => {
     if (event.pointerType === "mouse") return;
     let x = place(event);
-    if (x >= boxAt()) return show(BOOKS.length + articleAt(x - boxAt()));
+    if (x >= boxAt()) return show(BOOKS.length + articleAt(x - boxAt()), still);
     const i = BOOKS.findIndex(([spine, cover], i) => (x -= i === book ? cover + SHADOW + AFTER_COVER : spine + AFTER_SPINE) < 0);
-    if (i >= 0) show(i);
+    if (i < 0) return;
+    if (room() > 0) goTo(stops()[i]);
+    show(i, still);
+  });
+  // On a phone the row scrolls, and each book opens when it gets to the left, where the first one is.
+  const room = () => element.scrollWidth - element.clientWidth;
+  const stops = () => {
+    const scale = canvas.clientHeight / TALL, fit = Math.min(1, room() / (lefts.at(-1) * scale));
+    return lefts.map((left) => left * scale * fit);
+  };
+  let going = false;
+  const goTo = (left) => {
+    if (Math.abs(left - element.scrollLeft) < 1) return;
+    going = true;
+    element.scrollTo({ left, behavior: still ? "instant" : "smooth" });
+  };
+  const nearest = () => stops().reduce((best, stop, i, all) => (Math.abs(stop - element.scrollLeft) < Math.abs(all[best] - element.scrollLeft) ? i : best), 0);
+  element.addEventListener("scroll", () => { if (room() > 0 && !going) show(nearest(), still); }, { passive: true });
+  element.addEventListener("pointerdown", () => (going = false));
+  // It stops with the cover whole, but the articles after the last book can stay in view.
+  element.addEventListener("scrollend", () => {
+    const arrived = going;
+    going = false;
+    if (!arrived && room() > 0 && element.scrollLeft < stops().at(-1)) goTo(stops()[nearest()]);
   });
   element.addEventListener("keydown", (event) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
     if (!step || event.ctrlKey || event.altKey || event.metaKey) return;
     event.preventDefault();
     show(Math.min(open.length - 1, Math.max(0, front + step)), still);
+    if (room() > 0) goTo(stops()[front] ?? room());
   });
 
   // As many pixels as the screen gives it, or the browser would resize the dots.
