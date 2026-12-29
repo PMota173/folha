@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.4
 
 - In some books, changing the text size only changed the margins: their text had a fixed size. Thanks to Colossse for telling.
 - Books in Hebrew and Arabic, and in vertical Japanese, showed only the first page of each chapter. Now all the pages can be read. Vertical text is shown across for now.
