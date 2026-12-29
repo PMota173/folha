@@ -5,7 +5,7 @@ use serde_json::Value;
 use webkit6::{NetworkSession, PolicyDecisionType, UserContentInjectedFrames, UserScript,
     UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebContext, WebView, prelude::*};
 
-use crate::{lang::tr, assistant::{self, Question}, dictionary, epub::{Epub, Heading, Part, Survey, parts}, log::{self, Clock}, panel::{Pages, Panel, Row, foot, hint, label}, pen::Canvas, poster::plural, ruler, settings::{Bar, Settings}, shelf::draw_ribbon, state::{self, Highlight, Mark}, stats, theme::Theme};
+use crate::{lang::tr, assistant::{self, Question}, dictionary, epub::{Epub, Heading, Part, Survey, chapter_depth, parts}, log::{self, Clock}, panel::{Pages, Panel, Row, foot, hint, label}, pen::Canvas, poster::plural, ruler, settings::{Bar, Settings}, shelf::draw_ribbon, state::{self, Highlight, Mark}, stats, theme::Theme};
 
 /// More than this and the search words are too common to help.
 const MAX_HITS: usize = 300;
@@ -418,15 +418,22 @@ impl Reader {
         }
     }
 
-    /// To the next chapter, or to the start of this one and then of the one before.
-    fn skip(&self, step: isize) {
-        let here = (self.chapter.get(), self.page.borrow().number);
-        let part = self.parts.iter().position(|part| part.files.contains(&here.0)).unwrap_or(0);
-        let inside = here != (*self.parts[part].files.start(), 0);
-        let target = if step < 0 && inside { Some(part) } else { part.checked_add_signed(step) };
-        if let Some(part) = target.and_then(|part| self.parts.get(part)).filter(|_| !self.loading.get()) {
-            self.jump(*part.files.start(), "?at=0");
+    /// To the next chapter, or to the start of this one and then of the one before. A file can have many.
+    fn skip(self: &Rc<Self>, step: isize) {
+        if self.loading.get() {
+            return;
         }
+        let depth = chapter_depth(&self.headings);
+        self.find_section(step > 0, move |reader, section| {
+            let mut chapters = reader.headings.iter().enumerate().filter(|(_, h)| h.depth <= depth);
+            let after = |i: usize| section.is_none_or(|section| i > section);
+            let found = if step > 0 { chapters.find(|(i, _)| after(*i)) } else { chapters.rfind(|(i, _)| !after(*i)) };
+            if let Some((_, heading)) = found.filter(|_| !reader.loading.get()) {
+                reader.jump(heading.chapter, &target(&heading.id));
+            } else if step < 0 && (reader.chapter.get(), reader.page.borrow().number) != (0, 0) {
+                reader.jump(0, "?at=0");
+            }
+        });
     }
 
     /// To a fraction of the book, from 0 to 1.
@@ -720,12 +727,13 @@ impl Reader {
     }
 
     /// Finds the heading the page is under: all those of earlier chapters, plus the ones reached in this one.
-    fn find_section(self: &Rc<Self>, found: impl FnOnce(&Rc<Self>, Option<usize>) + 'static) {
+    /// Without `here`, those that start on the page don't count.
+    fn find_section(self: &Rc<Self>, here: bool, found: impl FnOnce(&Rc<Self>, Option<usize>) + 'static) {
         let current = self.chapter.get();
         let ids: Vec<_> = self.headings.iter().filter(|h| h.chapter == current).map(|h| h.id.as_str()).collect();
         let before = self.headings.iter().filter(|h| h.chapter < current).count();
         let reader = self.clone();
-        self.run(&format!("folha.reached({})", Value::from(ids)), move |reached| {
+        self.run(&format!("folha.reached({}, {here})", Value::from(ids)), move |reached| {
             let reached = reached.and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
             found(&reader, (before + reached).checked_sub(1));
         });
@@ -865,15 +873,13 @@ impl Reader {
         if self.loading.get() {
             return;
         }
-        self.find_section(|reader, section| {
+        self.find_section(true, |reader, section| {
             let part_of = |chapter: usize| reader.parts.iter().position(|part| part.files.contains(&chapter)).unwrap_or(0);
             let mut before = None;
             let (rows, targets): (Vec<_>, Vec<_>) = reader
                 .headings
                 .iter()
                 .map(|h| {
-                    let id = escape(&h.id);
-                    let target = if id.is_empty() { "?at=0".into() } else { format!("?id={id}") };
                     let text = glib::markup_escape_text(&h.title);
                     let part = part_of(h.chapter);
                     let row = if before.replace(part) == Some(part) {
@@ -881,7 +887,7 @@ impl Reader {
                     } else {
                         Row { text: format!("<b>{text}</b>"), pages: Some(reader.pages(part)), group: Some(part), ..Row::default() }
                     };
-                    (row, (h.chapter, target))
+                    (row, (h.chapter, target(&h.id)))
                 })
                 .unzip();
             // An article is a single chapter: folding it would hide everything.
@@ -1136,7 +1142,7 @@ impl Reader {
         self.percent.set(percent);
         self.ruler.queue_draw();
         self.show_status();
-        self.find_section(|reader, section| {
+        self.find_section(true, |reader, section| {
             let title = section.map(|i| reader.headings[i].title.clone()).unwrap_or_default();
             reader.page.borrow_mut().section = title;
             reader.show_status();
@@ -1199,13 +1205,17 @@ impl Reader {
             let path = book_path(path);
             let chapter = self.book.borrow().spine.iter().position(|p| *p == path);
             if let Some(chapter) = chapter {
-                let id = escape(&book_path(id));
-                self.jump(chapter, &if id.is_empty() { "?at=0".into() } else { format!("?id={id}") });
+                self.jump(chapter, &target(&book_path(id)));
             }
         } else if ["https:", "http:", "mailto:"].iter().any(|scheme| link.starts_with(scheme)) {
             gtk::UriLauncher::new(link).launch(gtk::Window::NONE, gio::Cancellable::NONE, |_| {});
         }
     }
+}
+
+/// The query for an element, or for the start of the file.
+fn target(id: &str) -> String {
+    if id.is_empty() { "?at=0".into() } else { format!("?id={}", escape(id)) }
 }
 
 fn escape(text: &str) -> glib::GString {

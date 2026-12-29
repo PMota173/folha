@@ -36,16 +36,23 @@ pub struct Part {
     pub files: std::ops::RangeInclusive<usize>,
 }
 
-/// Groups the files by the main headings of the contents.
-pub fn parts(title: &str, headings: &[Heading], files: usize) -> Vec<Part> {
-    // Books in parts have the chapters one level down.
-    let grouped = headings.iter().any(|h| h.depth == 0 && {
+/// How deep in the contents the chapters are: one level down in books in parts, or with all of them under the title.
+pub fn chapter_depth(headings: &[Heading]) -> usize {
+    let in_parts = headings.iter().any(|h| h.depth == 0 && {
         let title = h.title.to_lowercase();
         title.starts_with("part ") || title.starts_with("parte ")
     });
+    let of = |depth: usize| headings.iter().filter(move |h| h.depth == depth).count();
+    let parents = headings.windows(2).filter(|pair| pair[0].depth == 0 && pair[1].depth == 1).count();
+    usize::from(in_parts || (parents == 1 && of(1) > of(0)))
+}
+
+/// Groups the files by the main headings of the contents.
+pub fn parts(title: &str, headings: &[Heading], files: usize) -> Vec<Part> {
+    let depth = chapter_depth(headings);
     let mut starts: Vec<(usize, &str)> = vec![];
     if files > 1 {
-        for heading in headings.iter().filter(|h| h.depth <= usize::from(grouped)) {
+        for heading in headings.iter().filter(|h| h.depth <= depth) {
             if starts.last().is_none_or(|(file, _)| *file < heading.chapter) {
                 starts.push((heading.chapter, &heading.title));
             }
@@ -557,6 +564,9 @@ pub mod tests {
         let grouped = [heading("Part I", 0, 0), heading("Um", 1, 1), heading("1.1", 2, 2), heading("Dois", 1, 3)];
         assert_eq!(list(&grouped, 4), [("Part I".into(), 0..=0), ("Um".into(), 1..=2), ("Dois".into(), 3..=3)]);
         assert_eq!(list(&[heading("Seção", 0, 0)], 1), [("Livro".into(), 0..=0)]);
+        let titled = [heading("Capa", 0, 0), heading("Livro", 0, 1), heading("Um", 1, 2), heading("Dois", 1, 3), heading("Três", 1, 4)];
+        assert_eq!(list(&titled, 5).len(), 5);
+        assert_eq!([&plain[..], &grouped, &titled].map(chapter_depth), [0, 1, 1]);
         assert_eq!(count_words("<head><title>a b</title></head><body class='x y'><p>um <b>dois</b></p>três</body>"), 3);
     }
 }

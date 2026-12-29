@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `shift →` and `shift ←` follow the contents. In books with many chapters in one file, such as those from Project Gutenberg, they skipped dozens at once.
+- Books with all the chapters under their title in the contents are divided into those chapters.
+
 ## 0.2.3
 
 - In the library, `tab` changes the order: by title, recently added, recently read or shuffled. `r` shuffles again.
