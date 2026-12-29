@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Leaving a very long book before it opened, and opening another, could for a moment take the first one's place in the text as the second one's.
+
 ## 0.2.3
 
 - In the library, `tab` changes the order: by title, recently added, recently read or shuffled. `r` shuffles again.
