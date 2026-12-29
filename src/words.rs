@@ -109,6 +109,8 @@
     ["No bookmarks. On a page, m sets and removes one.", "Nenhum marcador. Na página, m marca e desmarca.", "Ningún marcador. En la página, m marca y desmarca."],
     ["Keys", "Teclas", "Teclas"],
     ["no book is open", "nenhum livro aberto", "ningún libro abierto"],
+    ["This page is taking too long.", "Esta página está demorando demais.", "Esta página está tardando demasiado."],
+    ["If it doesn't come, close folha and open it again. If that keeps happening, please report it at {}", "Se ela não vier, feche o folha e abra de novo. Se isso continuar, avise em {}", "Si no llega, cierra folha y ábrelo de nuevo. Si sigue pasando, avísanos en {}"],
     ["the reader crashed in this chapter; close it and open it again", "o leitor travou neste capítulo; feche e abra de novo", "el lector falló en este capítulo; ciérralo y ábrelo de nuevo"],
     ["enter highlights · n note · e explains · t translates · c example · y copies", "enter destaca · n nota · e explica · t traduz · c exemplo · y copia", "enter destaca · n nota · e explica · t traduce · c ejemplo · y copia"],
     ["enter highlights · n note · y copies", "enter destaca · n nota · y copia", "enter destaca · n nota · y copia"],
