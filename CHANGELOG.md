@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- When your books folder is on a disk that isn't connected, or changed its name, folha says so instead of "no books yet".
+- With no books, `esc` didn't leave the library.
+- In the Flatpak, folders with accents in their names showed as codes.
+- In the Flatpak, notes sent to a folder it can't reach could seem saved and be lost. Now folha asks for a folder.
 - Leaving a very long book before it opened, and opening another, could for a moment take the first one's place in the text as the second one's.
 
 ## 0.2.3
