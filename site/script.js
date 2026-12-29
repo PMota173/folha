@@ -336,7 +336,7 @@ function wear(i) {
   root.style.setProperty("--paper", paper);
   root.style.setProperty("--ink", ink);
   root.classList.toggle("dark", i >= FIRST_DARK);
-  document.querySelector("meta[name=theme-color]").content = paper;
+  for (const meta of document.querySelectorAll("meta[name=theme-color]")) meta.content = paper;
   shelf.wear(ink, i >= FIRST_DARK);
 }
 
@@ -368,11 +368,26 @@ for (const pre of document.querySelectorAll("pre")) {
   pre.append(button);
 }
 
-// The other half of the pictures, so that changing the paper doesn't blink.
-addEventListener("load", () => {
-  const other = start === FIRST_DARK ? "light" : "dark";
-  new Image().src = `img/review-${other}.webp`;
-});
+// The phone's own way to send a link: to a message, a note or the computer. Without it, the link is copied; without that, it's an email.
+for (const link of document.querySelectorAll(".send")) {
+  const label = link.firstElementChild, says = label.textContent;
+  link.addEventListener("click", async (event) => {
+    event.preventDefault();
+    const url = document.querySelector("link[rel=canonical]").href;
+    try {
+      if (navigator.share) return await navigator.share({ title: "folha: a bookshelf for your Linux desktop", url });
+    } catch (error) {
+      if (error.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      label.textContent = "Link copied";
+      setTimeout(() => (label.textContent = says), 2000);
+    } catch {
+      location.href = link.href;
+    }
+  });
+}
 
 // Without an answer from GitHub, the buttons have no number.
 fetch("https://api.github.com/repos/PMota173/folha").then((answer) => answer.json()).then(({ stargazers_count: stars }) => {
@@ -392,6 +407,12 @@ function whenSeen(element, then) {
   }, { rootMargin: "0px 0px -20% 0px" });
   watch.observe(element);
 }
+
+// The other half of the pictures, so that changing the paper doesn't blink. Who never gets to the themes doesn't need it.
+whenSeen(document.getElementById("spines"), () => {
+  const other = start === FIRST_DARK ? "light" : "dark";
+  new Image().src = `img/review-${other}.webp`;
+});
 
 if (!still) {
   for (const element of document.querySelectorAll(".row .shot, #spines")) {
