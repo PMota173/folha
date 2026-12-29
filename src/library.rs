@@ -222,6 +222,12 @@ pub fn ordered(entries: &[Entry], order: Order, chance: &RandomState) -> Vec<Ent
     books
 }
 
+/// Text to search in, or for: without accents or capitals, and with the apostrophe that keyboards type.
+pub fn plain(text: &str) -> String {
+    let apart = glib::normalize(text, glib::NormalizeMode::Default);
+    apart.chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).flat_map(char::to_lowercase).map(|c| match c { '’' => '\'', 'ς' => 'σ', c => c }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,5 +330,12 @@ mod tests {
         });
         assert_eq!(fs::read_dir(&to).unwrap().count(), 8);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn searches_without_accents() {
+        assert_eq!(plain("Le Vrai RÉGIME d’Ação"), "le vrai regime d'acao");
+        assert_eq!(plain("Кий"), plain("КИЙ"));
+        assert_eq!(plain("Όμηρος"), plain("ΟΜΗΡΟΣ"));
     }
 }
