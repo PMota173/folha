@@ -15,7 +15,7 @@ pub fn in_flatpak() -> bool {
 /// ones it doesn't lend, and writing to it seems to work.
 pub fn vanishes(path: &Path) -> bool {
     let device = |path: &Path| fs::metadata(path).ok().map(|about| about.dev());
-    in_flatpak() && path.ancestors().find_map(device) == device(Path::new("/"))
+    in_flatpak() && (path.starts_with("/tmp") || path.ancestors().find_map(device) == device(Path::new("/")))
 }
 
 /// folha's folder in one of the home's. Flatpak moves those, but lends folha the usual ones: the reading and the

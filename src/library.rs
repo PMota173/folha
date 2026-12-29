@@ -63,7 +63,9 @@ pub fn tilde(path: &Path) -> String {
         Some(unescape(&info.attribute_string(name)?))
     };
     let real = lent.then(real).flatten();
-    let path = real.as_deref().unwrap_or(path);
+    // Out of reach, it doesn't tell: the name says more than an address that isn't the reader's.
+    let name = || path.file_name().filter(|_| lent && state::in_flatpak()).map(Path::new);
+    let path = real.as_deref().or_else(name).unwrap_or(path);
     match path.strip_prefix(glib::home_dir()) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
         Ok(rest) => format!("~/{}", rest.display()),

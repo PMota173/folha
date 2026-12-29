@@ -576,6 +576,10 @@ impl App {
                 Key::Escape => {
                     self.search.set_text("");
                     self.focus_first_match();
+                    // Without books there is nowhere else to go.
+                    if self.first_match().is_none() {
+                        self.show_home();
+                    }
                 }
                 Key::Down => self.focus_first_match(),
                 _ => return false,
