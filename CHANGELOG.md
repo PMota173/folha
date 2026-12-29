@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- When your books folder is on a disk that isn't connected, or changed its name, folha says so instead of "no books yet".
+- In the Flatpak, folders with accents in their names showed as codes.
+- In the Flatpak, notes sent to a folder it can't reach could seem saved and be lost. Now folha asks for a folder.
+
 ## 0.2.3
 
 - In the library, `tab` changes the order: by title, recently added, recently read or shuffled. `r` shuffles again.
