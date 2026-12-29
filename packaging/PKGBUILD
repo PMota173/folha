@@ -1,6 +1,6 @@
 # The package for Arch and Omarchy that goes in each release. Build it with makepkg, in a clean Arch.
 pkgname=folha
-pkgver=0.2.3
+pkgver=0.2.4
 pkgrel=1
 pkgdesc='A bookshelf for your Linux desktop: an EPUB reader with the look of an e-ink screen'
 arch=(x86_64)
@@ -10,7 +10,7 @@ depends=(curl gcc-libs glibc gtk4 hicolor-icon-theme webkitgtk-6.0)
 makedepends=(cargo)
 options=(!debug)
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=(ea08298e040c248506f7e3d0c833d10b6c9a42ba0cbe667c9c1def431e62bdfe)
+sha256sums=(5d1a67157a296f5ec1aea66fc57ab00f783a70b2bf961f23a01d0be961e61a45)
 
 build() {
   cd "$pkgname-$pkgver"
