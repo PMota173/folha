@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- In some books, changing the text size only changed the margins: their text had a fixed size. Thanks to Colossse for telling.
+
 ## 0.2.3
 
 - In the library, `tab` changes the order: by title, recently added, recently read or shuffled. `r` shuffles again.
