@@ -5,10 +5,12 @@
 - In the library, `tab` changes the order: by title, recently added, recently read or shuffled. `r` shuffles again.
 - The AI can explain and translate in any language: write yours in "AI language", in the settings.
 - folha follows edits to your Omarchy theme's colors while it is open, not only theme switches. Thanks to @sabb4th.
+- When a page doesn't come, folha says so after ten seconds, instead of staying blank.
 - In the Flatpak, dragging a book from a folder folha can't see gave an error in some file managers. Now a window opens in that folder for you to choose the book.
 - In the Flatpak, books could open as a blank page where the keys did nothing. It happened on computers with some web fonts, or with a font cache left by Chrome or Brave.
 - After one book, another could show the first one's cover and pictures, if their files had the same names.
 - Books added at the same time could spoil each other's copy. The original files were never touched.
+- Security: a book made for it could put its own pictures in the books opened after it, until folha was closed.
 
 ## 0.2.2
 
