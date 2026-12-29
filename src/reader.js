@@ -9,7 +9,9 @@
   const left = () => document.body.getBoundingClientRect().left;
   // innerWidth is rounded, and with scaled text the error would add up page after page.
   const width = () => document.body.getBoundingClientRect().width;
-  const column = (x, origin) => Math.max(0, Math.floor((x - origin) / width()));
+  // In Hebrew and Arabic the pages follow each other to the left.
+  let leftward = false;
+  const column = (x, origin) => Math.max(0, Math.floor((x - origin) / width()) * (leftward ? -1 : 1));
 
   // Never shown, and scripts are already gone from the page but not from a parsed chapter.
   const visible = (node) =>
@@ -80,6 +82,7 @@
     document.body.style.setProperty("display", "none", "important");
     document.body.getBoundingClientRect();
     document.body.style.removeProperty("display");
+    leftward = getComputedStyle(document.body).direction === "rtl";
     // Only what can be seen counts: an empty box at the end would add a blank page.
     const origin = left();
     let last = 0;
@@ -89,7 +92,7 @@
 
   function show(target) {
     page = Math.min(Math.max(target, 0), pages - 1);
-    document.body.style.setProperty("transform", `translateX(${-page * width()}px)`, "important");
+    document.body.style.setProperty("transform", `translateX(${page * width() * (leftward ? 1 : -1)}px)`, "important");
     const start = offsetOf(page);
     // Past the end on the last page, so that it holds even an empty chapter's only offset.
     const end = page + 1 < pages ? offsetOf(page + 1) : Number.MAX_SAFE_INTEGER;

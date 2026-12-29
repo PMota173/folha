@@ -50,6 +50,8 @@ p, li { orphans: 2 !important; widows: 2 !important; }
 html:not([data-folha]) body { opacity: 0 !important; }
 
 *, ::before, ::after {
+  /* shortcut: vertical Japanese is read across, until the pages can also go down. */
+  writing-mode: horizontal-tb !important;
   color: inherit !important;
   background-color: transparent !important;
   border-color: color-mix(in srgb, var(--fg) 45%, transparent) !important;
