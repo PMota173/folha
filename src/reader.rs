@@ -212,9 +212,8 @@ impl Reader {
         ribbon.set_draw(|pen, width, height| draw_ribbon(pen, 2.0, 0.0, width - 4.0, height - 4.0));
         widget.add_overlay(&ribbon);
         let late = gtk::Label::builder()
-            .label(format!("{}\n\n{}\n\n{}", tr("This page is taking too long."),
-                t!("If it doesn't come, close folha and open it again. If that keeps happening, please report it at {}", "\ngithub.com/PMota173/folha/issues"),
-                tr("esc back")))
+            .label(format!("{}\n\n{}", tr("This page is taking too long."),
+                t!("If it doesn't come, close folha and open it again. If that keeps happening, please report it at {}", "\ngithub.com/PMota173/folha/issues")))
             .max_width_chars(52)
             .wrap(true).justify(gtk::Justification::Center).halign(gtk::Align::Center).valign(gtk::Align::Center)
             .css_classes(["empty"]).can_target(false).visible(false).build();
@@ -371,7 +370,11 @@ impl Reader {
         self.loads.set(load);
         glib::timeout_add_local_once(PATIENCE, move || {
             let still = |reader: &Rc<Reader>| reader.address == address && reader.loads.get() == load && reader.loading.get();
-            open_reader().filter(still).inspect(|reader| reader.late.set_visible(true));
+            if let Some(reader) = open_reader().filter(still) {
+                // The chapter before is still there, under the text.
+                reader.view.set_opacity(0.0);
+                reader.late.set_visible(true);
+            }
         });
         let path = glib::Uri::escape_string(&self.book.borrow().spine[chapter], Some("/"), false);
         self.view.load_uri(&format!("{}/{path}{target}", self.address));
