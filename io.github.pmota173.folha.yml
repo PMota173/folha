@@ -22,6 +22,7 @@ finish-args:
   - --filesystem=xdg-config/folha:create
   - --filesystem=xdg-data/folha:create
   - --filesystem=~/.local/state/omarchy/current:ro
+  - --env=FONTCONFIG_FILE=/app/etc/fonts/fonts.conf
 modules:
   - name: folha
     buildsystem: simple
@@ -33,6 +34,12 @@ modules:
       - cargo build --release --locked --offline
       - install -Dm755 target/release/folha -t /app/bin
       - install -Dm644 data/fonts/*.ttf data/fonts/OFL.txt -t /app/share/fonts/folha
+      # The runtime's font rules, without the computer's font caches: Chrome and Brave left some there that freeze WebKit,
+      # and every page came blank. The runtime's 50-flatpak.conf includes local.conf.
+      - install -Dm644 data/flatpak-fonts.conf /app/etc/fonts/local.conf
+      - cp -rL /etc/fonts/conf.d /app/etc/fonts/
+      - sed -i '/<cachedir>\/run\/host\//d' /app/etc/fonts/conf.d/50-flatpak.conf
+      - sed 's|>conf.d<|>/app/etc/fonts/conf.d<|' /etc/fonts/fonts.conf > /app/etc/fonts/fonts.conf
       - install -Dm644 data/io.github.pmota173.folha.svg -t /app/share/icons/hicolor/scalable/apps
       - install -Dm644 data/io.github.pmota173.folha.desktop -t /app/share/applications
       - install -Dm644 data/io.github.pmota173.folha.metainfo.xml -t /app/share/metainfo
