@@ -6,6 +6,7 @@
 - The AI can explain and translate in any language: write yours in "AI language", in the settings.
 - folha follows edits to your Omarchy theme's colors while it is open, not only theme switches. Thanks to @sabb4th.
 - In the Flatpak, books could open as a blank page where the keys did nothing. It happened on computers with some web fonts, or with a font cache left by Chrome or Brave.
+- After one book, another could show the first one's cover and pictures, if their files had the same names.
 
 ## 0.2.2
 
