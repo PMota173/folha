@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- At some window widths, the keys below the page broke into a second line, and the page changed size while you read.
+
 ## 0.2.3
 
 - In the library, `tab` changes the order: by title, recently added, recently read or shuffled. `r` shuffles again.
