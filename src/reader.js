@@ -2,7 +2,7 @@
 // The position is an offset into the chapter's text, so it survives any change of layout.
 (() => {
   const send = (message) =>
-    webkit.messageHandlers.folha.postMessage(JSON.stringify({ path: location.pathname, ...message }));
+    webkit.messageHandlers.folha.postMessage(JSON.stringify({ from: location.href, path: location.pathname, ...message }));
   const range = document.createRange();
   let page = 0, pages = 1, offset = 0, fresh = true;
 
