@@ -34,6 +34,12 @@ pub fn folder() -> PathBuf {
     chosen.unwrap_or_else(|| glib::home_dir().join("Books"))
 }
 
+/// Text to search in, or for: without accents or capitals, and with the apostrophe that keyboards type.
+pub fn plain(text: &str) -> String {
+    let apart = glib::normalize(text, glib::NormalizeMode::Default);
+    apart.chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(|c| if c == '’' { '\'' } else { c }).flat_map(char::to_lowercase).collect()
+}
+
 /// A path as people write it, with ~ for the home.
 pub fn tilde(path: &Path) -> String {
     // Flatpak lends the folders chosen in its dialog under another address, that knows the real one.
@@ -205,6 +211,12 @@ pub fn ordered(entries: &[Entry], order: Order, chance: &RandomState) -> Vec<Ent
 mod tests {
     use super::*;
     use crate::{epub::tests::{CONTAINER, OPF, write_book}, state};
+
+    #[test]
+    fn searches_without_accents() {
+        assert_eq!(plain("Le Vrai RÉGIME d’Ação"), "le vrai regime d'acao");
+        assert_eq!(plain("Кий"), plain("КИЙ"));
+    }
 
     #[test]
     fn finds_shelves_progress_and_broken_books() {

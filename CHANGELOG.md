@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Search finds words as you type them: `didn't` finds “didn’t”, and `voce` finds “você”. In the library too.
+
 ## 0.2.3
 
 - In the library, `tab` changes the order: by title, recently added, recently read or shuffled. `r` shuffles again.

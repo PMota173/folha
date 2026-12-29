@@ -362,6 +362,24 @@
   }
   document.addEventListener("selectionchange", paint);
 
+  // A word as keyboards type it finds the printed one: straight quotes the curly ones, and a plain letter the accented ones.
+  // The text itself stays as it is, or the offsets would move.
+  const accented = new Map();
+  for (let code = 0xc0; code < 0x1f00; code += code === 0x24f ? 0x1e00 - 0x24f : 1) {
+    const letter = String.fromCharCode(code), plain = letter.normalize("NFD")[0].toLowerCase();
+    if (plain !== letter.toLowerCase()) accented.set(plain, (accented.get(plain) ?? "") + letter);
+  }
+  const printed = { "'": "['‘’ʼ]", '"': '["“”„«»]', "-": "[-‐‑]" };
+  function likeTyped(word) {
+    return [...word.normalize("NFC")].map((letter) => {
+      if (printed[letter]) return printed[letter];
+      const others = accented.get(letter.toLowerCase());
+      if (others) return `[${letter}${others}]\\p{M}*`;
+      const apart = letter.normalize("NFD");
+      return apart === letter ? letter.replace(/[\\^$.*+?()[\]{}|/]/, "\\$&") : `(?:${letter}|${apart})`;
+    }).join("\u00ad?");
+  }
+
   const ready = () => "folha" in document.documentElement.dataset;
 
   globalThis.folha = {
@@ -464,8 +482,7 @@
     },
     // Chapters are parsed like the page is, so that offsets match.
     search(chapters, words, limit) {
-      const pattern = words.trim().split(/\s+/).map((word) => word.replace(/[^\p{L}\p{N}]/gu, "\\$&"));
-      const wanted = new RegExp(pattern.join("\\s+"), "gi");
+      const wanted = new RegExp(words.trim().split(/\s+/).map(likeTyped).join("\\s+"), "giu");
       const hits = [];
       for (const [chapter, mime, source] of chapters) {
         const body = new DOMParser().parseFromString(source, mime).body;
