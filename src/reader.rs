@@ -361,6 +361,11 @@ impl Reader {
         }
     }
 
+    /// If an address is inside the open book.
+    fn owns(&self, uri: &str) -> bool {
+        uri.strip_prefix(&self.address).is_some_and(|rest| rest.starts_with('/'))
+    }
+
     /// `target` is the query: `?at=…`, `?id=…`, or nothing. Never a `#id`, which WebKit would scroll to.
     fn load(&self, chapter: usize, target: &str) {
         self.chapter.set(chapter);
@@ -1235,7 +1240,9 @@ fn web_view() -> WebView {
     let context = WebContext::new();
     context.register_uri_scheme("folha", |request| {
         let path = book_path(&request.path().unwrap_or_default());
-        let file = open_reader().ok_or(tr("no book is open").into());
+        // A book can name the address of the next one, and what it got there would be kept as that book's.
+        let ours = open_reader().filter(|reader| request.uri().is_some_and(|uri| reader.owns(&uri)));
+        let file = ours.ok_or(tr("no book is open").into());
         match file.and_then(|reader| reader.book.borrow_mut().resource(&path)) {
             Ok((data, mime)) => {
                 let size = data.len() as i64;
@@ -1296,7 +1303,7 @@ fn web_view() -> WebView {
             .and_then(|n| n.navigation_action())
             .and_then(|action| action.request())
             .and_then(|request| request.uri());
-        let ours = uri.zip(open_reader()).is_some_and(|(uri, reader)| uri.strip_prefix(&reader.address).is_some_and(|rest| rest.starts_with('/')));
+        let ours = uri.zip(open_reader()).is_some_and(|(uri, reader)| reader.owns(&uri));
         if kind == PolicyDecisionType::Response || (kind == PolicyDecisionType::NavigationAction && ours) {
             return false;
         }
