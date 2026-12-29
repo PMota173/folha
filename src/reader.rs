@@ -1026,8 +1026,8 @@ impl Reader {
 
     fn message(self: &Rc<Self>, message: &Value) {
         let path = book_path(message["path"].as_str().unwrap_or_default());
-        // A page we already left may still have something to say.
-        if self.book.borrow().spine[self.chapter.get()] != path {
+        // A page we already left may still have something to say, even one of another book with the same names.
+        if !self.owns(message["from"].as_str().unwrap_or_default()) || self.book.borrow().spine[self.chapter.get()] != path {
             return;
         }
         if let Some(step) = message["turn"].as_i64() {

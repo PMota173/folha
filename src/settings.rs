@@ -285,7 +285,9 @@ pub fn command(args: &[String], file: &Path) -> Result<String, String> {
         }
         "books" | "notes" => {
             let path = wanted.strip_prefix("~/").map_or_else(|| wanted.clone().into(), |rest| glib::home_dir().join(rest));
-            let path = path.canonicalize().ok().filter(|path| path.is_dir()).ok_or_else(|| format!("there is no folder {wanted}"))?;
+            let path = path.canonicalize().ok().filter(|path| path.is_dir() && !state::vanishes(path)).ok_or_else(|| {
+                if state::in_flatpak() { format!("Flatpak hides {wanted} from folha: choose it in the settings, in the app") } else { format!("there is no folder {wanted}") }
+            })?;
             path.to_str().ok_or("the name of that folder isn't UTF-8")?.into()
         }
         "questions" => value.iter().map(|question| question.trim()).filter(|question| !question.is_empty()).collect(),
