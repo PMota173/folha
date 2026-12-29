@@ -423,9 +423,11 @@ impl Reader {
         if self.loading.get() {
             return;
         }
-        let depth = chapter_depth(&self.headings);
+        let depth = chapter_depth(&self.title(), &self.headings);
         self.find_section(step > 0, move |reader, section| {
-            let mut chapters = reader.headings.iter().enumerate().filter(|(_, h)| h.depth <= depth);
+            let order = reader.reading_order();
+            let section = section.and_then(|section| order.iter().position(|i| *i == section));
+            let mut chapters = order.iter().map(|i| &reader.headings[*i]).enumerate().filter(|(_, h)| h.depth <= depth);
             let after = |i: usize| section.is_none_or(|section| i > section);
             let found = if step > 0 { chapters.find(|(i, _)| after(*i)) } else { chapters.rfind(|(i, _)| !after(*i)) };
             if let Some((_, heading)) = found.filter(|_| !reader.loading.get()) {
@@ -726,6 +728,13 @@ impl Reader {
         self.run(&format!("folha.paint({})", Value::from(ranges)), |_| {});
     }
 
+    /// The headings as they come in the book, which isn't always how the contents list them.
+    fn reading_order(&self) -> Vec<usize> {
+        let mut order: Vec<_> = (0..self.headings.len()).collect();
+        order.sort_by_key(|i| self.headings[*i].chapter);
+        order
+    }
+
     /// Finds the heading the page is under: all those of earlier chapters, plus the ones reached in this one.
     /// Without `here`, those that start on the page don't count.
     fn find_section(self: &Rc<Self>, here: bool, found: impl FnOnce(&Rc<Self>, Option<usize>) + 'static) {
@@ -735,7 +744,7 @@ impl Reader {
         let reader = self.clone();
         self.run(&format!("folha.reached({}, {here})", Value::from(ids)), move |reached| {
             let reached = reached.and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
-            found(&reader, (before + reached).checked_sub(1));
+            found(&reader, (before + reached).checked_sub(1).map(|at| reader.reading_order()[at]));
         });
     }
 
