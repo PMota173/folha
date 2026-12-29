@@ -309,6 +309,8 @@
     ["Save", "Guardar", "Guardar"],
     ["Drop .epub files here, or put them in {}.", "Arraste arquivos .epub para cá ou coloque em {}.", "Arrastra archivos .epub aquí o ponlos en {}."],
     ["drop it to copy it to {}", "solte para copiar para {}", "suéltalo para copiarlo a {}"],
+    ["Choose the books to add", "Escolha os livros para adicionar", "Elige los libros para añadir"],
+    ["Flatpak hides that folder from folha. Choose the books in the window that opens.", "O Flatpak esconde essa pasta do folha. Escolha os livros na janela que abrir.", "Flatpak le oculta esa carpeta a folha. Elige los libros en la ventana que se abra."],
     ["{} is on the shelf", "{} está na estante", "{} está en el estante"],
     ["{} was already on the shelf", "{} já estava na estante", "{} ya estaba en el estante"],
     ["{} books added", "{} livros adicionados", "{} libros añadidos"],
