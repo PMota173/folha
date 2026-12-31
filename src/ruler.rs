@@ -42,9 +42,10 @@ pub fn draw(pen: &Pen, x: f32, width: f32, height: f32, blocks: &[Block], percen
     let strip = width / (blocks.len() as f32) < STRIP;
     let gap = if strip { 1.0 } else { 3.0 };
     let here = at(percent);
-    let faint = pen.faint(0.4);
+    let faint = pen.subtle(0.4);
+    let dot_fg = if pen.rich { pen.muted } else { pen.ink };
     if strip {
-        pen.pattern(Pattern::Fine, here, MARK, x + width - here, height);
+        pen.pattern_in(Pattern::Fine, here, MARK, x + width - here, height, dot_fg, pen.paper);
         pen.fill(here, MARK + height, x + width - here, 1.0, &faint);
     }
     let mut free = x;
@@ -54,24 +55,24 @@ pub fn draw(pen: &Pen, x: f32, width: f32, height: f32, blocks: &[Block], percen
         let read = here.clamp(from, to);
         if strip {
             if from > here {
-                pen.fill(from.round(), MARK + height, 1.0, 4.0, &pen.faint(0.65));
+                pen.fill(from.round(), MARK + height, 1.0, 4.0, &pen.secondary(0.65));
             }
         } else {
-            pen.pattern(Pattern::Fine, read, MARK, to - read, height);
+            pen.pattern_in(Pattern::Fine, read, MARK, to - read, height, dot_fg, pen.paper);
             // An outline, so that a short chapter doesn't get lost between two dots.
             for (x, y, width, height) in [(read, MARK, to - read, 1.0), (read, MARK + height - 1.0, to - read, 1.0), (read, MARK, 1.0, height), (to - 1.0, MARK, 1.0, height)] {
                 pen.fill(x, y, width.min(to - read), height, &faint);
             }
         }
-        pen.block(from, MARK, read - from, height);
+        pen.fill(from, MARK, read - from, height, &pen.accent);
         if let Some(number) = number(&block.name).filter(|_| numbers && from >= free) {
             let current = (block.start..block.end).contains(&percent);
-            let color = if current { pen.ink } else { pen.faint(0.65) };
+            let color = if current { pen.accent_text } else { pen.secondary(0.65) };
             let wide = pen.write(number, from, MARK + height + 6.0, 13.0, current, Side::Left, &color);
             free = from + wide + 14.0;
         }
     }
-    pen.shape(&[(here - 6.0, 0.0), (here + 6.0, 0.0), (here, 8.0)], &pen.ink);
+    pen.shape(&[(here - 6.0, 0.0), (here + 6.0, 0.0), (here, 8.0)], &pen.accent);
 }
 
 #[cfg(test)]

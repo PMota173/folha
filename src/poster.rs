@@ -21,7 +21,8 @@ pub struct Poster {
 }
 
 fn stripes(pen: &Pen, x: f32, y: f32, width: f32) {
-    (0..5).for_each(|i| pen.block(x, y + 7.0 * i as f32, width, 2.0));
+    let color = if pen.rich { &pen.accent } else { &pen.ink };
+    (0..5).for_each(|i| pen.fill(x, y + 7.0 * i as f32, width, 2.0, color));
 }
 
 pub fn plural(count: usize, one: &str, many: &str) -> Option<String> {
@@ -35,19 +36,20 @@ pub fn days_in(year: i32, month: i32) -> i32 {
 pub fn draw(window: &gtk::ApplicationWindow, theme: &Theme, poster: &Poster) -> Option<gdk::Texture> {
     let pen = Pen::for_picture(window, theme);
     let totals = &poster.totals;
+    let rule = if pen.rich { pen.muted } else { pen.ink };
     pen.fill(0.0, 0.0, WIDTH, HEIGHT, &pen.paper);
-    pen.frame(30.0, 30.0, WIDTH - 60.0, HEIGHT - 60.0, 4.0);
+    pen.frame_in(30.0, 30.0, WIDTH - 60.0, HEIGHT - 60.0, 4.0, &pen.accent);
 
-    let name = pen.text("folha", MARGIN, 66.0, 44.0, true, Side::Left);
-    let when = pen.text(&report::period_name(poster.period), WIDTH - MARGIN, 72.0, 36.0, true, Side::Right);
+    let name = pen.write("folha", MARGIN, 66.0, 44.0, true, Side::Left, &pen.accent_text);
+    let when = pen.write(&report::period_name(poster.period), WIDTH - MARGIN, 72.0, 36.0, true, Side::Right, &pen.bright);
     stripes(&pen, MARGIN + name + 24.0, 74.0, INNER - name - when - 48.0);
-    pen.fill(MARGIN, 128.0, INNER, 4.0, &pen.ink);
+    pen.fill(MARGIN, 128.0, INNER, 4.0, &rule);
 
-    pen.text(&duration(totals.seconds), MARGIN - 6.0, 284.0 - pen.stands(150.0, true), 150.0, true, Side::Left);
+    pen.write(&duration(totals.seconds), MARGIN - 6.0, 284.0 - pen.stands(150.0, true), 150.0, true, Side::Left, &pen.bright);
     let books = plural(totals.books.len() - poster.articles, tr("book"), tr("books"));
     let articles = plural(poster.articles, tr("article"), tr("articles"));
     let what: Vec<_> = [books, articles].into_iter().flatten().collect();
-    pen.text(&t!("of reading in {}", what.join(tr(" and "))), MARGIN, 312.0, 34.0, false, Side::Left);
+    pen.write(&t!("of reading in {}", what.join(tr(" and "))), MARGIN, 312.0, 34.0, false, Side::Left, &pen.secondary(1.0));
 
     let mut x = MARGIN;
     let (top, height) = (386.0, COVER_HEIGHT as f32);
@@ -56,13 +58,13 @@ pub fn draw(window: &gtk::ApplicationWindow, theme: &Theme, poster: &Poster) -> 
         if x + width > WIDTH - MARGIN {
             break;
         }
-        pen.fill(x + 9.0, top + 9.0, width, height, &pen.faint(0.35));
-        pen.fill(x, top, width, height, &pen.paper);
+        pen.fill(x + 9.0, top + 9.0, width, height, &pen.subtle(0.35));
+        pen.fill(x, top, width, height, if pen.rich && cover.is_none() { &pen.surface } else { &pen.paper });
         match cover {
             Some(cover) => pen.snapshot.append_texture(cover, &graphene::Rect::new(x, top, width, height)),
-            None => pen.paragraph(title, x + 18.0, top + 24.0, width - 36.0, 9, 23.0, false),
+            None => pen.paragraph_in(title, x + 18.0, top + 24.0, width - 36.0, 9, 23.0, false, &pen.bright),
         }
-        pen.frame(x, top, width, height, 2.0);
+        pen.frame_in(x, top, width, height, 2.0, &rule);
         x += width + 32.0;
     }
 
@@ -82,11 +84,11 @@ pub fn draw(window: &gtk::ApplicationWindow, theme: &Theme, poster: &Poster) -> 
         let tall = (130.0 * seconds / most) as f32;
         let wide = step * 0.7;
         if tall > 0.0 {
-            pen.fill(x + (step - wide) / 2.0, base - tall.max(4.0), wide, tall.max(4.0), &pen.ink);
+            pen.fill(x + (step - wide) / 2.0, base - tall.max(4.0), wide, tall.max(4.0), &pen.accent);
         }
-        pen.text(name, x + step / 2.0, base + 12.0, 21.0, false, Side::Middle);
+        pen.write(name, x + step / 2.0, base + 12.0, 21.0, false, Side::Middle, &pen.secondary(1.0));
     }
-    pen.fill(MARGIN, base, INNER, 3.0, &pen.ink);
+    pen.fill(MARGIN, base, INNER, 3.0, &rule);
 
     let finished = totals.books.iter().filter(|book| book.finished).count();
     let facts = [
@@ -99,15 +101,15 @@ pub fn draw(window: &gtk::ApplicationWindow, theme: &Theme, poster: &Poster) -> 
     ];
     for (i, (name, value)) in facts.iter().enumerate() {
         let (x, y) = (MARGIN + (i % 2) as f32 * INNER / 2.0, 936.0 + (i / 2) as f32 * 88.0);
-        pen.text(name, x, y, 23.0, false, Side::Left);
-        pen.text(value, x, y + 27.0, 36.0, true, Side::Left);
+        pen.write(name, x, y, 23.0, false, Side::Left, &pen.secondary(1.0));
+        pen.write(value, x, y + 27.0, 36.0, true, Side::Left, &pen.bright);
     }
 
-    pen.fill(MARGIN, 1206.0, INNER, 2.0, &pen.ink);
+    pen.fill(MARGIN, 1206.0, INNER, 2.0, &rule);
     match &poster.quote {
         Some((text, from)) => {
             pen.paragraph(&format!("“{text}”"), MARGIN, 1213.0, INNER, 2, 23.0, false);
-            pen.paragraph(&format!("— {from}"), MARGIN, 1277.0, INNER, 1, 20.0, false);
+            pen.paragraph_in(&format!("— {from}"), MARGIN, 1277.0, INNER, 1, 20.0, false, &pen.accent_text);
         }
         None => stripes(&pen, MARGIN, 1244.0, INNER),
     }

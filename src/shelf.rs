@@ -4,7 +4,7 @@ use std::{cell::{Cell, RefCell}, path::Path, path::PathBuf, rc::Rc};
 
 use gtk4::{self as gtk, gdk, gio, glib, graphene, pango, prelude::*};
 
-use crate::{lang::tr, dither::{self, dither}, epub::Epub, pen::{Canvas, Pattern, Pen}, theme::Theme};
+use crate::{lang::tr, dither::{self, dither}, epub::Epub, pen::{self, Canvas, Pattern, Pen}, theme::Theme};
 
 /// Board the books stand on.
 pub const BOARD: i32 = 28;
@@ -35,6 +35,8 @@ pub struct Volume {
     pub button: gtk::Button,
     canvas: Canvas,
     coat: usize,
+    /// Stable color slot for rich themes.
+    tint: usize,
     /// Share of the shelf's height it takes.
     tall: f32,
     thick: f32,
@@ -69,14 +71,17 @@ pub fn load_cover(path: &Path, theme: Theme, width: i32, height: i32, done: impl
 /// A book seen from the front, with its shadow. Without a picture, its title makes the cover.
 pub fn draw_face(pen: &Pen, cover: Option<&gdk::Texture>, title: &str, author: &str, wide: f32, height: f32) {
     let (tall, top) = (height - ABOVE, ABOVE);
-    pen.pattern(Pattern::Gray, SHADOW, top + SHADOW, wide, tall - SHADOW);
-    pen.fill(0.0, top, wide, tall, &pen.paper);
+    let shadow_fg = if pen.rich { pen.muted } else { pen.ink };
+    pen.pattern_in(Pattern::Gray, SHADOW, top + SHADOW, wide, tall - SHADOW, shadow_fg, pen.paper);
+    pen.fill(0.0, top, wide, tall, if pen.rich && cover.is_none() { &pen.surface } else { &pen.paper });
     match cover {
         Some(cover) => pen.snapshot.append_texture(cover, &graphene::Rect::new(0.0, top, wide, tall)),
         None => {
-            pen.pattern(Pattern::Hatch, 0.0, top, wide, tall * 0.12);
-            pen.paragraph(title, 18.0, top + tall * 0.12 + 20.0, wide - 36.0, 6, 24.0, true);
-            pen.paragraph(author, 18.0, top + tall - 52.0, wide - 36.0, 1, 15.0, false);
+            let banner_fg = if pen.rich { pen.accent } else { pen.ink };
+            let banner_bg = if pen.rich { pen.surface } else { pen.paper };
+            pen.pattern_in(Pattern::Hatch, 0.0, top, wide, tall * 0.12, banner_fg, banner_bg);
+            pen.paragraph_in(title, 18.0, top + tall * 0.12 + 20.0, wide - 36.0, 6, 24.0, true, &pen.bright);
+            pen.paragraph_in(author, 18.0, top + tall - 52.0, wide - 36.0, 1, 15.0, false, &pen.secondary(1.0));
         }
     }
 }
@@ -97,12 +102,16 @@ fn thickness(size: u64) -> f32 {
 }
 
 impl Volume {
-    fn new(item: Item, before: Option<usize>) -> Rc<Self> {
+    fn new(item: Item, before: Option<(usize, usize)>) -> Rc<Self> {
         let hash = hash(&item.title);
         let mut coat = hash % COATS.len();
-        // Neighbors with the same coat would look like one thick book.
-        if before.is_some_and(|before| COATS[before] == COATS[coat]) {
+        let mut tint = hash / 13;
+        // Neighbors with the same coat or color would blend together on the shelf.
+        if before.is_some_and(|(before_coat, _)| COATS[before_coat] == COATS[coat]) {
             coat = (coat + 1) % COATS.len();
+        }
+        if before.is_some_and(|(_, before_tint)| before_tint == tint % 8) {
+            tint += 1;
         }
         let canvas = Canvas::new(10, 10);
         canvas.set_valign(gtk::Align::End);
@@ -112,7 +121,7 @@ impl Volume {
         let volume = Rc::new(Volume {
             tall: if item.article { 0.7 + 0.045 * step } else { 0.86 + 0.035 * step },
             thick: if item.article { 32.0 } else { thickness(item.size) },
-            coat, item, button, canvas,
+            coat, tint: tint % 8, item, button, canvas,
             height: Cell::new(0.0),
             open: Cell::new(0.0),
             target: Cell::new(0.0),
@@ -256,12 +265,16 @@ impl Volume {
         let top = height - tall;
         // In a low window the title takes the place of the bands at the foot.
         let low = tall < 250.0;
-        pen.fill(0.0, top, wide, tall, &pen.paper);
-        COATS[self.coat].inspect(|coat| pen.pattern(*coat, 0.0, top, wide, tall));
-        pen.frame(0.0, top, wide, tall, if focused { 4.0 } else { 2.0 });
+        let color = pen.series_color(self.tint);
+        let cloth = if pen.rich { pen::mix(pen.surface, color, 0.16) } else { pen.paper };
+        let coat_fg = if pen.rich { pen::mix(cloth, color, 0.52) } else { pen.ink };
+        let border = if !pen.rich { pen.ink } else if focused { pen.accent } else { color };
+        pen.fill(0.0, top, wide, tall, &cloth);
+        COATS[self.coat].inspect(|coat| pen.pattern_in(*coat, 0.0, top, wide, tall, coat_fg, cloth));
+        pen.frame_in(0.0, top, wide, tall, if focused { 4.0 } else { 2.0 }, &border);
         let bands = [(16.0, 2.0), (22.0, 1.0), (tall - 46.0, 1.0), (tall - 41.0, 2.0)];
         for (y, line) in bands.into_iter().take(if low { 2 } else { 4 }) {
-            pen.block(0.0, top + y, wide, line);
+            pen.fill(0.0, top + y, wide, line, &border);
         }
         let read = self.item.percent.unwrap_or(0.0) as f32 / 100.0;
         let ribbon = if self.item.percent.is_some() { 12.0 } else { 0.0 };
@@ -274,9 +287,9 @@ impl Volume {
             let (x, y) = ((wide - ribbon) / 2.0, top + 42.0);
             if COATS[self.coat].is_some() {
                 pen.fill(x - across / 2.0 - 4.0, y - 9.0, across + 8.0, long + 18.0, &pen.paper);
-                pen.frame(x - across / 2.0 - 4.0, y - 9.0, across + 8.0, long + 18.0, 1.0);
+                pen.frame_in(x - across / 2.0 - 4.0, y - 9.0, across + 8.0, long + 18.0, 1.0, &border);
             }
-            pen.put_down(&title, x + across / 2.0, y);
+            pen.put_down_in(&title, x + across / 2.0, y, &pen.bright);
         }
         if ribbon > 0.0 {
             draw_ribbon(pen, wide - 13.0, top - 8.0, 7.0, 14.0 + (tall - 22.0) * read);
@@ -304,8 +317,10 @@ impl Volume {
 
     fn draw_cover(&self, pen: &Pen, height: f32) {
         let (wide, tall, top) = (self.cover_width(), height - ABOVE, ABOVE);
+        let focused = self.button.has_focus();
         draw_face(pen, self.cover.borrow().as_ref(), &self.item.title, &self.item.author, wide, height);
-        pen.frame(0.0, top, wide, tall, if self.button.has_focus() { 4.0 } else { 2.0 });
+        let border = if !pen.rich { pen.ink } else if focused { pen.accent } else { pen.muted };
+        pen.frame_in(0.0, top, wide, tall, if focused { 4.0 } else { 2.0 }, &border);
         if self.item.percent.is_some() {
             draw_ribbon(pen, wide - 46.0, 0.0, 20.0, 62.0);
         }
@@ -319,8 +334,10 @@ impl Volume {
         let wide = width - 5.0;
         let turned = pen.inverted();
         let pen = if focused { &turned } else { pen };
-        pen.fill(0.0, top, wide, height - top, &pen.paper);
-        pen.frame(0.0, top, wide, height - top + 4.0, 2.0);
+        let fill = if pen.rich { pen.surface } else { pen.paper };
+        let border = if pen.rich { pen.muted } else { pen.ink };
+        pen.fill(0.0, top, wide, height - top, &fill);
+        pen.frame_in(0.0, top, wide, height - top + 4.0, 2.0, &border);
         let room = height - top - BOX_FRONT as f32 - 26.0;
         if room > 30.0 {
             let title = pen.layout(&self.item.title, 14.0, false);
@@ -333,9 +350,17 @@ impl Volume {
 
 /// The board the books stand on, with its shadow.
 pub fn draw_board(pen: &Pen, y: f32, width: f32) {
-    pen.block(0.0, y, width, 13.0);
-    pen.pattern(Pattern::Gray, 0.0, y + 13.0, width, 9.0);
-    pen.pattern(Pattern::Fine, 0.0, y + 22.0, width, 6.0);
+    if pen.rich {
+        pen.fill(0.0, y, width, 2.0, &pen.accent);
+        pen.fill(0.0, y + 2.0, width, 11.0, &pen.surface);
+        pen.fill(0.0, y + 12.0, width, 1.0, &pen.muted);
+        pen.pattern_in(Pattern::Gray, 0.0, y + 13.0, width, 9.0, pen.muted, pen.paper);
+        pen.pattern_in(Pattern::Fine, 0.0, y + 22.0, width, 6.0, pen.muted, pen.paper);
+    } else {
+        pen.block(0.0, y, width, 13.0);
+        pen.pattern(Pattern::Gray, 0.0, y + 13.0, width, 9.0);
+        pen.pattern(Pattern::Fine, 0.0, y + 22.0, width, 6.0);
+    }
 }
 
 /// A ribbon that hangs down to where the reading is.
@@ -344,7 +369,7 @@ pub fn draw_ribbon(pen: &Pen, x: f32, y: f32, width: f32, height: f32) {
         [(x, y), (x + width, y), (x + width, y + height), (x + width / 2.0, y + height - width * 0.5), (x, y + height)]
     };
     pen.shape(&ends(x - 2.0, y, width + 4.0, height + 3.0), &pen.paper);
-    pen.shape(&ends(x, y, width, height), &pen.ink);
+    pen.shape(&ends(x, y, width, height), &pen.accent);
 }
 
 pub struct Shelf {
@@ -419,7 +444,7 @@ impl Shelf {
         let articles = gtk::Box::builder().css_classes(["articles"]).build();
         let mut volumes: Vec<Rc<Volume>> = vec![];
         for item in items {
-            let volume = Volume::new(item, volumes.last().map(|before| before.coat));
+            let volume = Volume::new(item, volumes.last().map(|before| (before.coat, before.tint)));
             let i = volumes.len();
             let (weak, chosen, opened) = (Rc::downgrade(self), chosen.clone(), opened.clone());
             volume.button.connect_has_focus_notify(move |button| {
@@ -437,16 +462,19 @@ impl Shelf {
             front.set_valign(gtk::Align::End);
             front.set_can_target(false);
             front.set_draw(|pen, width, height| {
-                pen.fill(0.0, 0.0, width, height, &pen.paper);
-                pen.frame(0.0, 0.0, width, height + 4.0, 2.0);
+                let fill = if pen.rich { pen.surface } else { pen.paper };
+                let border = if pen.rich { pen.muted } else { pen.ink };
+                pen.fill(0.0, 0.0, width, height, &fill);
+                pen.frame_in(0.0, 0.0, width, height + 4.0, 2.0, &border);
                 let mut name = pen.layout(tr("Articles"), 17.0, true);
                 if name.pixel_size().0 as f32 + 44.0 > width {
                     name = pen.layout(tr("Art."), 15.0, true);
                 }
                 let (wide, tall) = (name.pixel_size().0 as f32, name.pixel_size().1 as f32);
                 let (x, y) = ((width - wide) / 2.0, (height - tall) / 2.0);
-                pen.frame(x - 12.0, y - 7.0, wide + 24.0, tall + 14.0, 1.0);
-                pen.put(&name, x, y, &pen.ink);
+                pen.fill(x - 12.0, y - 7.0, wide + 24.0, tall + 14.0, &pen.paper);
+                pen.frame_in(x - 12.0, y - 7.0, wide + 24.0, tall + 14.0, 1.0, &pen.accent);
+                pen.put(&name, x, y, &pen.accent_text);
             });
             let holder = gtk::Overlay::builder()
                 .child(&articles).halign(gtk::Align::End).valign(gtk::Align::End).hexpand(true).css_classes(["holder"]).build();
@@ -515,7 +543,7 @@ impl Shelf {
                     pen.snapshot.append_texture(cover, &graphene::Rect::new(0.0, ABOVE, wide, height - ABOVE));
                     pen.snapshot.pop();
                 }
-                pen.frame(0.0, ABOVE, wide, height - ABOVE, 2.0);
+                pen.frame_in(0.0, ABOVE, wide, height - ABOVE, 2.0, if pen.rich { &pen.accent } else { &pen.ink });
                 x += wide + SHADOW + 4.0;
             } else {
                 volume.draw_spine(pen, height, true);

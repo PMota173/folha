@@ -147,7 +147,7 @@ impl Home {
             .map(|(name, key)| {
                 let tag = vertical("tag");
                 let name = named(name, "title");
-                let head = line("", &name, &label(key, "title"));
+                let head = line("", &name, &label(key, "key"));
                 head.set_spacing(5);
                 tag.append(&head);
                 let detail = label("", "dim");
@@ -458,9 +458,9 @@ impl Home {
                     for day in 1..=days {
                         let tall = 44.0 * (totals.days.get(&day).copied().unwrap_or(0.0) / most) as f32;
                         let x = step * (day - 1) as f32;
-                        pen.fill(x, 47.0, step - 4.0, 1.0, &pen.faint(0.5));
+                        pen.fill(x, 47.0, step - 4.0, 1.0, &pen.subtle(0.5));
                         if tall > 0.0 {
-                            pen.block(x, 48.0 - tall.max(3.0), step - 4.0, tall.max(3.0));
+                            pen.fill(x, 48.0 - tall.max(3.0), step - 4.0, tall.max(3.0), &pen.accent);
                         }
                     }
                 });

@@ -8,7 +8,7 @@ use crate::{
     app::SAMPLE_TEXT,
     lang::tr,
     panel::{foot, hint, in_vim},
-    pen::{Canvas, Pattern, Pen, Side},
+    pen::{self, Canvas, Pattern, Pen, Side},
     poster::plural,
     ruler::{self, Block},
     shelf::{BOARD, draw_board},
@@ -361,7 +361,7 @@ impl Welcome {
                 self.draw_page(pen, i, wide, tall, (open == 1.0).then_some((place.x(), place.y())));
                 pen.snapshot.pop();
             }
-            pen.frame(0.0, 0.0, place.width(), place.height(), 2.0);
+            pen.frame_in(0.0, 0.0, place.width(), place.height(), 2.0, if pen.rich { &pen.accent } else { &pen.ink });
             pen.snapshot.restore();
             pen.snapshot.pop();
             if open == 0.0 {
@@ -402,9 +402,9 @@ impl Welcome {
                     spot(x, shelf - 56.0, wide, 56.0, Spot::Theme(i));
                     x += wide;
                 }
-                pen.block(edge, shelf, room, 6.0);
+                pen.fill(edge, shelf, room, 6.0, if pen.rich { &pen.accent } else { &pen.ink });
                 let name = tr(theme::NAMES[chosen]);
-                let after = edge + pen.text(name, edge, shelf + 18.0, 18.0, true, Side::Left) + 14.0;
+                let after = edge + pen.write(name, edge, shelf + 18.0, 18.0, true, Side::Left, &pen.bright) + 14.0;
                 let about = if chosen == 0 { theme::about(0) } else { t!("{} of {}", chosen, THEMES - 1) };
                 if small {
                     dim(pen, &about, edge, shelf + 42.0, room);
@@ -431,7 +431,7 @@ impl Welcome {
                 let inside = room - 32.0;
                 let lines = if height < 380.0 { 3 } else { 4 };
                 let tall = lines as f32 * 24.0 + 20.0;
-                pen.frame(edge, y, room, tall, 1.0);
+                pen.frame_in(edge, y, room, tall, 1.0, if pen.rich { &pen.muted } else { &pen.ink });
                 let text = pen.layout(if self.listing.get() { list } else { tr(page) }, size, false);
                 text.set_width((inside * pango::SCALE as f32) as i32);
                 text.set_wrap(pango::WrapMode::WordChar);
@@ -445,10 +445,14 @@ impl Welcome {
                 y += tall + 12.0;
                 let keys = [("→", tr("turns the page"), gdk::Key::Right), ("v", tr("picks a passage"), gdk::Key::v), ("?", tr("lists the keys"), gdk::Key::question)];
                 for ((name, text, key), tried) in keys.into_iter().zip(self.tried.get()) {
-                    if tried { pen.block(edge, y + 4.0, 12.0, 12.0) } else { pen.frame(edge, y + 4.0, 12.0, 12.0, 1.0) }
+                    if tried {
+                        pen.fill(edge, y + 4.0, 12.0, 12.0, &pen.accent);
+                    } else {
+                        pen.frame_in(edge, y + 4.0, 12.0, 12.0, 1.0, if pen.rich { &pen.muted } else { &pen.ink });
+                    }
                     let name = pen.layout(&in_vim(name), size, true);
-                    pen.put(&name, edge + 24.0, y, &pen.ink);
-                    pen.write(text, edge + 46.0, y, size, false, Side::Left, &pen.faint(if tried { 0.65 } else { 1.0 }));
+                    pen.put(&name, edge + 24.0, y, &pen.accent_text);
+                    pen.write(text, edge + 46.0, y, size, false, Side::Left, &(if tried { pen.secondary(0.65) } else { pen.ink }));
                     spot(edge, y - 2.0, room, 26.0, Spot::Key(key));
                     y += 27.0;
                 }
@@ -470,8 +474,11 @@ impl Welcome {
             text.set_wrap(pango::WrapMode::WordChar);
             let (wide, tall) = (text.pixel_size().0 as f32 + 28.0, text.pixel_size().1 as f32 + 18.0);
             y += 4.0;
-            pen.frame(edge, y, wide, tall, 2.0);
-            pen.put(&text, edge + 14.0, y + 10.0, &pen.ink);
+            if pen.rich {
+                pen.fill(edge, y, wide, tall, &pen.surface);
+            }
+            pen.frame_in(edge, y, wide, tall, 2.0, &pen.accent);
+            pen.put(&text, edge + 14.0, y + 10.0, &pen.bright);
             spot(edge, y, wide, tall, Spot::Key(name));
         }
     }
@@ -495,23 +502,24 @@ fn dim(pen: &Pen, text: &str, x: f32, y: f32, width: f32) {
     let layout = pen.layout(text, 15.0, false);
     layout.set_width((width.max(1.0) * pango::SCALE as f32) as i32);
     layout.set_ellipsize(pango::EllipsizeMode::End);
-    pen.put(&layout, x, y, &pen.faint(0.65));
+    pen.put(&layout, x, y, &pen.secondary(0.65));
 }
 
 /// Paints part of a text: whole ink turns the letters into paper.
 fn mark(layout: &pango::Layout, pen: &Pen, part: std::ops::Range<usize>, strength: f32) {
     let sixteen = |color: f32| (color * 65535.0) as u16;
-    let (ink, paper) = (pen.ink, pen.paper);
+    let bg = if strength == 1.0 { pen.accent } else { pen.highlight };
+    let fg = pen.on_accent;
     let list = pango::AttrList::new();
     let add = |mut attribute: pango::Attribute| {
         attribute.set_start_index(part.start as u32);
         attribute.set_end_index(part.end as u32);
         list.insert(attribute);
     };
-    add(pango::AttrColor::new_background(sixteen(ink.red()), sixteen(ink.green()), sixteen(ink.blue())).upcast());
+    add(pango::AttrColor::new_background(sixteen(bg.red()), sixteen(bg.green()), sixteen(bg.blue())).upcast());
     add(pango::AttrInt::new_background_alpha(sixteen(strength).max(1)).upcast());
     if strength == 1.0 {
-        add(pango::AttrColor::new_foreground(sixteen(paper.red()), sixteen(paper.green()), sixteen(paper.blue())).upcast());
+        add(pango::AttrColor::new_foreground(sixteen(fg.red()), sixteen(fg.green()), sixteen(fg.blue())).upcast());
     }
     layout.set_attributes(Some(&list));
 }
@@ -533,14 +541,18 @@ fn draw_look(pen: &Pen, x: f32, y: f32, width: f32, height: f32) {
             if left + wide > x + width - 16.0 {
                 break;
             }
-            COATS[i % COATS.len()].filter(|_| i > 0).inspect(|coat| pen.pattern(*coat, left, foot - high, wide, high));
+            let color = pen.series_color(i);
+            let cloth = if pen.rich && i > 0 { pen::mix(pen.surface, color, 0.16) } else { pen.paper };
+            let coat_fg = if pen.rich { pen::mix(cloth, color, 0.52) } else { pen.ink };
+            pen.fill(left, foot - high, wide, high, &cloth);
+            COATS[i % COATS.len()].filter(|_| i > 0).inspect(|coat| pen.pattern_in(*coat, left, foot - high, wide, high, coat_fg, cloth));
             if i == 0 {
                 draw_leaf(pen, left + wide * 0.1, foot - tall * 0.78, wide * 0.8);
             }
-            pen.frame(left, foot - high, wide, high, 2.0);
+            pen.frame_in(left, foot - high, wide, high, 2.0, if pen.rich { &color } else { &pen.ink });
             left += wide + 4.0;
         }
-        pen.block(x, foot, width, 6.0);
+        pen.fill(x, foot, width, 6.0, if pen.rich { &pen.accent } else { &pen.ink });
         top = foot + 14.0;
     }
     pen.snapshot.save();
@@ -559,26 +571,26 @@ fn draw_look(pen: &Pen, x: f32, y: f32, width: f32, height: f32) {
     mark(&text, pen, 0..sample.find('.').map_or(0, |end| end + 1), 0.26);
     pen.put(&text, inside, top, &pen.ink);
     pen.snapshot.pop();
-    pen.frame(x, y, width, height, 2.0);
+    pen.frame_in(x, y, width, height, 2.0, if pen.rich { &pen.muted } else { &pen.ink });
 }
 
 const CHAPTERS: [f64; 7] = [0.0, 12.0, 30.0, 47.0, 61.0, 82.0, 100.0];
 
-/// The app's icon in the theme's ink: a leaf that is also a page.
+/// The app's icon in the theme's accent: a leaf that is also a page.
 fn draw_leaf(pen: &Pen, x: f32, y: f32, side: f32) {
     let path = |text: &str| gsk::Path::parse(text).expect("a path");
     pen.snapshot.save();
     pen.snapshot.translate(&graphene::Point::new(x, y));
     pen.snapshot.scale(side / 104.0, side / 104.0);
     pen.snapshot.translate(&graphene::Point::new(-12.0, -14.0));
-    pen.snapshot.append_fill(&path("M64 16C22 48 26 86 64 102Z"), gsk::FillRule::Winding, &pen.ink);
-    pen.snapshot.append_stroke(&path("M64 16C106 48 102 86 64 102C26 86 22 48 64 16ZM64 19V116"), &gsk::Stroke::new(6.0), &pen.ink);
-    pen.snapshot.append_stroke(&path("M64 36h19M64 48h26M64 60h29M64 72h28M64 84h23"), &gsk::Stroke::new(5.0), &pen.ink);
+    pen.snapshot.append_fill(&path("M64 16C22 48 26 86 64 102Z"), gsk::FillRule::Winding, &pen.accent);
+    pen.snapshot.append_stroke(&path("M64 16C106 48 102 86 64 102C26 86 22 48 64 16ZM64 19V116"), &gsk::Stroke::new(6.0), &pen.accent);
+    pen.snapshot.append_stroke(&path("M64 36h19M64 48h26M64 60h29M64 72h28M64 84h23"), &gsk::Stroke::new(5.0), &pen.accent);
     pen.snapshot.restore();
 }
 
 fn draw_dashes(pen: &Pen, x: f32, y: f32, width: f32, height: f32) {
-    pen.pattern(Pattern::Hatch, x, y, width, height);
+    pen.pattern_in(Pattern::Hatch, x, y, width, height, if pen.rich { pen.accent } else { pen.ink }, pen.paper);
     pen.fill(x + 6.0, y + 6.0, width - 12.0, height - 12.0, &pen.paper);
 }
 

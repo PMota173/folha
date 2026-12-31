@@ -55,7 +55,7 @@ impl Card {
             pen.snapshot.save();
             pen.snapshot.translate(&gtk::graphene::Point::new(0.0, (height - ABOVE - tall).round()));
             draw_face(pen, cover.as_ref(), &book.title, &book.author, wide, tall + ABOVE);
-            pen.frame(0.0, ABOVE, wide, tall, 2.0);
+            pen.frame_in(0.0, ABOVE, wide, tall, 2.0, if pen.rich { &pen.muted } else { &pen.ink });
             if book.percent.is_some() {
                 draw_ribbon(pen, wide - 46.0, 0.0, 20.0, 62.0);
             }
