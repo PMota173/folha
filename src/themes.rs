@@ -8,7 +8,7 @@ use crate::{
     home::Sample,
     lang::tr,
     panel::{self, foot, header},
-    pen::{Canvas, Pattern, Pen, Side},
+    pen::{self, Canvas, Pattern, Pen, Side},
     ruler,
     shelf::{BOARD, draw_board, load_cover},
     theme::{self, Theme},
@@ -197,13 +197,13 @@ impl Picker {
                 self.draw_app(&pen, theme, wide, tall);
                 pen.snapshot.pop();
             }
-            pen.frame(0.0, 0.0, bounds.width(), bounds.height(), 2.0);
+            pen.frame_in(0.0, 0.0, bounds.width(), bounds.height(), 2.0, if pen.rich { &pen.accent } else { &pen.ink });
             pen.snapshot.restore();
             pen.snapshot.pop();
         }
         draw_board(pen, foot, width);
-        pen.text(&self.name(), width / 2.0, foot + BOARD as f32 + 12.0, 26.0, true, Side::Middle);
-        pen.write(&theme::about(self.chosen.get()), width / 2.0, foot + BOARD as f32 + 46.0, 15.0, false, Side::Middle, &pen.faint(0.65));
+        pen.write(&self.name(), width / 2.0, foot + BOARD as f32 + 12.0, 26.0, true, Side::Middle, &pen.bright);
+        pen.write(&theme::about(self.chosen.get()), width / 2.0, foot + BOARD as f32 + 46.0, 15.0, false, Side::Middle, &pen.secondary(0.65));
     }
 
     /// The reader's own shelf and a piece of a page.
@@ -224,8 +224,8 @@ impl Picker {
             pen.snapshot.pop();
             draw_board(pen, tall + 12.0, width);
             y = tall + 12.0 + BOARD as f32 + 10.0;
-            pen.paragraph(&sample.title, EDGE, y, room - 70.0, 1, 22.0, true);
-            pen.text(&format!("{:.0}%", sample.percent), width - EDGE, y + 3.0, 17.0, true, Side::Right);
+            pen.paragraph_in(&sample.title, EDGE, y, room - 70.0, 1, 22.0, true, &pen.bright);
+            pen.write(&format!("{:.0}%", sample.percent), width - EDGE, y + 3.0, 17.0, true, Side::Right, &pen.accent_text);
             y += 36.0;
             pen.snapshot.save();
             pen.snapshot.translate(&graphene::Point::new(0.0, y));
@@ -275,12 +275,24 @@ pub fn draw_small(pen: &Pen, i: usize, open: bool, (x, y, width, height): (f32, 
     pen.fill(x, y, width, height, &pen.paper);
     if open {
         for line in 0..4 {
-            pen.block(x + 6.0, y + 8.0 + line as f32 * 5.0, if line == 3 { (width - 12.0) / 2.0 } else { width - 12.0 }, 2.0);
+            let color = if line == 0 && pen.rich { &pen.accent } else { &pen.ink };
+            pen.fill(x + 6.0, y + 8.0 + line as f32 * 5.0, if line == 3 { (width - 12.0) / 2.0 } else { width - 12.0 }, 2.0, color);
         }
+        if pen.rich && !pen.series.is_empty() {
+            let swatches = pen.series.len().min(4);
+            let step = (width - 2.0) / swatches as f32;
+            for s in 0..swatches {
+                pen.fill(x + 1.0 + s as f32 * step, y + height - 4.0, step, 3.0, &pen.series[s]);
+            }
+        }
+    } else if pen.rich {
+        let cloth = pen::mix(pen.surface, pen.accent, 0.22);
+        pen.fill(x, y, width, height, &cloth);
+        COATS[i % COATS.len()].inspect(|coat| pen.pattern_in(*coat, x, y + 6.0, width, height - 6.0, pen.accent, cloth));
     } else {
         COATS[i % COATS.len()].inspect(|coat| pen.pattern(*coat, x, y + 6.0, width, height - 6.0));
     }
-    pen.frame(x, y, width, height, 1.0);
+    pen.frame_in(x, y, width, height, 1.0, if pen.rich { &pen.accent } else { &pen.ink });
 }
 
 /// As many books as there are, or as fit, on a board.
@@ -291,11 +303,15 @@ pub fn draw_books(pen: &Pen, x: f32, y: f32, room: f32, tall: f32, count: usize)
         if left + wide > x + room {
             break;
         }
-        COATS[i % COATS.len()].inspect(|coat| pen.pattern(*coat, left, y + tall - high, wide, high));
-        pen.frame(left, y + tall - high, wide, high, 2.0);
+        let color = pen.series_color(i);
+        let cloth = if pen.rich { pen::mix(pen.surface, color, 0.16) } else { pen.paper };
+        let coat_fg = if pen.rich { pen::mix(cloth, color, 0.52) } else { pen.ink };
+        pen.fill(left, y + tall - high, wide, high, &cloth);
+        COATS[i % COATS.len()].inspect(|coat| pen.pattern_in(*coat, left, y + tall - high, wide, high, coat_fg, cloth));
+        pen.frame_in(left, y + tall - high, wide, high, 2.0, if pen.rich { &color } else { &pen.ink });
         left += wide + 4.0;
     }
-    pen.block(x, y + tall, room, 6.0);
+    pen.fill(x, y + tall, room, 6.0, if pen.rich { &pen.accent } else { &pen.ink });
 }
 
 /// Width and height of the open one.
@@ -328,8 +344,10 @@ fn places(at: f32, count: usize, width: f32, wide: f32) -> Vec<(f32, f32)> {
 }
 
 pub fn draw_spine(pen: &Pen, name: &str, coat: Option<Pattern>, width: f32, height: f32) {
-    pen.fill(0.0, 0.0, width, height, &pen.paper);
-    coat.inspect(|coat| pen.pattern(*coat, 0.0, 0.0, width, height));
+    let cloth = if pen.rich { pen::mix(pen.surface, pen.accent, 0.16) } else { pen.paper };
+    let coat_fg = if pen.rich { pen::mix(cloth, pen.accent, 0.55) } else { pen.ink };
+    pen.fill(0.0, 0.0, width, height, &cloth);
+    coat.inspect(|coat| pen.pattern_in(*coat, 0.0, 0.0, width, height, coat_fg, cloth));
     if name.is_empty() {
         return;
     }
@@ -337,8 +355,8 @@ pub fn draw_spine(pen: &Pen, name: &str, coat: Option<Pattern>, width: f32, heig
     let (long, across) = (name.pixel_size().0 as f32, name.pixel_size().1 as f32);
     let x = (width - across) / 2.0;
     pen.fill(x - 4.0, 18.0, across + 8.0, long + 18.0, &pen.paper);
-    pen.frame(x - 4.0, 18.0, across + 8.0, long + 18.0, 1.0);
-    pen.put_down(&name, x + across, 27.0);
+    pen.frame_in(x - 4.0, 18.0, across + 8.0, long + 18.0, 1.0, if pen.rich { &pen.accent } else { &pen.ink });
+    pen.put_down_in(&name, x + across, 27.0, &pen.bright);
 }
 
 #[cfg(test)]

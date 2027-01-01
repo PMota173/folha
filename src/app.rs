@@ -142,8 +142,9 @@ fn length(entry: &Entry) -> Canvas {
     canvas.set_draw(move |pen, width, height| {
         if !broken {
             let wide = width * long;
-            pen.pattern(Pattern::Dots, 0.0, 0.0, wide, height);
-            pen.block(0.0, 0.0, wide * read, height);
+            let dot_fg = if pen.rich { pen.muted } else { pen.ink };
+            pen.pattern_in(Pattern::Dots, 0.0, 0.0, wide, height, dot_fg, pen.paper);
+            pen.fill(0.0, 0.0, wide * read, height, &pen.accent);
         }
     });
     canvas

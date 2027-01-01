@@ -246,7 +246,7 @@ impl Options {
         if width < 100.0 || height < 100.0 {
             return;
         }
-        pen.fill(8.0, 8.0, width, height, &pen.faint(0.35));
+        pen.fill(8.0, 8.0, width, height, &pen.subtle(0.35));
         pen.fill(0.0, 0.0, width, height, &pen.paper);
         pen.snapshot.push_clip(&graphene::Rect::new(0.0, 0.0, width, height));
         let edge = 28.0;
@@ -307,7 +307,7 @@ impl Options {
             id => draw_page(pen, &settings, facts.page.as_deref(), id == settings::FIGURES_ROW, width, height),
         }
         pen.snapshot.pop();
-        pen.frame(0.0, 0.0, width, height, 2.0);
+        pen.frame_in(0.0, 0.0, width, height, 2.0, if pen.rich { &pen.accent } else { &pen.ink });
     }
 }
 
@@ -345,7 +345,11 @@ fn control(id: usize, control: Control) -> gtk::Widget {
             squares.set_draw(move |pen, _, _| {
                 for i in 0..count {
                     let x = i as f32 * STEP;
-                    if i <= chosen { pen.block(x, 0.0, SIDE, SIDE) } else { pen.frame(x, 0.0, SIDE, SIDE, 2.0) }
+                    if i <= chosen {
+                        pen.fill(x, 0.0, SIDE, SIDE, &pen.accent);
+                    } else {
+                        pen.frame_in(x, 0.0, SIDE, SIDE, 2.0, if pen.rich { &pen.muted } else { &pen.ink });
+                    }
                 }
             });
             let click = gtk::GestureClick::new();
@@ -390,11 +394,14 @@ fn draw_keys(pen: &Pen, width: f32, vim: bool) {
     let left = (width - SIDE) / 2.0 - STEP;
     for (arrow, letter, column, row) in [("↑", "k", 1.0, 0.0), ("←", "h", 0.0, 1.0), ("↓", "j", 1.0, 1.0), ("→", "l", 2.0, 1.0)] {
         let (x, y) = (left + column * STEP, 40.0 + row * STEP);
-        pen.frame(x, y, SIDE, SIDE, 2.0);
-        pen.block(x, y + SIDE - 5.0, SIDE, 5.0);
+        if pen.rich {
+            pen.fill(x, y, SIDE, SIDE, &pen.surface);
+        }
+        pen.frame_in(x, y, SIDE, SIDE, 2.0, &pen.accent);
+        pen.fill(x, y + SIDE - 5.0, SIDE, 5.0, &pen.accent);
         let text = pen.layout(&if vim { format!("{arrow} {letter}") } else { arrow.into() }, 22.0, true);
         let (wide, tall) = text.pixel_size();
-        pen.put(&text, x + (SIDE - wide as f32) / 2.0, y + (SIDE - 5.0 - tall as f32) / 2.0, &pen.ink);
+        pen.put(&text, x + (SIDE - wide as f32) / 2.0, y + (SIDE - 5.0 - tall as f32) / 2.0, &pen.bright);
     }
     write(pen, tr("← → turn the pages, and ↑ ↓ move in the lists."), 28.0, 220.0, width - 56.0, 17.0, false);
 }
@@ -410,12 +417,12 @@ fn draw_page(pen: &Pen, settings: &Settings, page: Option<&str>, figure: bool, w
         pen.snapshot.translate(&graphene::Point::new(0.0, foot));
         ruler::draw(pen, 20.0, width - 40.0, 10.0, &blocks, 38.0, false);
         pen.snapshot.restore();
-        let place = pen.write("38%", width - 20.0, foot + 28.0, 14.0, false, Side::Right, &pen.faint(0.65));
+        let place = pen.write("38%", width - 20.0, foot + 28.0, 14.0, false, Side::Right, &pen.secondary(0.65));
         if settings.bar() == Bar::Always {
             let keys = pen.layout(tr("t contents · / search · v highlight · w dictionary · f notes · m bookmark · r summary · a settings · ? keys · esc back"), 14.0, false);
             keys.set_width(((width - 60.0 - place) * pango::SCALE as f32) as i32);
             keys.set_ellipsize(pango::EllipsizeMode::End);
-            pen.put(&keys, 20.0, foot + 28.0, &pen.ink);
+            pen.put(&keys, 20.0, foot + 28.0, &pen.accent_text);
         }
     }
     if figure {

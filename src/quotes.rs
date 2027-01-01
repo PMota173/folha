@@ -169,9 +169,9 @@ impl Quotes {
             for (j, highlight) in book.highlights.iter().enumerate() {
                 let x = from + width * (highlight.percent as f32 / 100.0).clamp(0.0, 1.0);
                 if quotes.chosen.get() == first + j {
-                    pen.shape(&[(x - 6.0, y + 9.0), (x + 6.0, y + 9.0), (x, y)], &pen.ink);
+                    pen.shape(&[(x - 6.0, y + 9.0), (x + 6.0, y + 9.0), (x, y)], &pen.accent);
                 } else {
-                    pen.block((x - 1.0).round(), y, 2.0, 7.0);
+                    pen.fill((x - 1.0).round(), y, 2.0, 7.0, &pen.highlight);
                 }
             }
         });

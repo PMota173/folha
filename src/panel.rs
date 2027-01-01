@@ -263,11 +263,16 @@ impl Pages {
             for page in 0..self.count {
                 let x = page as f32 * STEP;
                 let read = page < self.read;
-                if read { pen.block(x, 0.0, SIDE, SIDE) } else { pen.frame(x, 0.0, SIDE, SIDE, 1.0) }
-                let ink = if read { &pen.paper } else { &pen.ink };
+                if read {
+                    pen.fill(x, 0.0, SIDE, SIDE, &pen.accent);
+                } else {
+                    pen.frame_in(x, 0.0, SIDE, SIDE, 1.0, if pen.rich { &pen.muted } else { &pen.ink });
+                }
                 if self.highlights.contains(&page) {
+                    let ink = if read { &pen.on_accent } else { &pen.highlight };
                     pen.fill(x + 3.0, 3.0, SIDE - 6.0, SIDE - 6.0, ink);
                 } else if self.figures.contains(&page) {
+                    let ink = if read { &pen.on_accent } else { &pen.link };
                     pen.shape(&[(x + 2.0, SIDE - 2.0), (x + SIDE - 2.0, SIDE - 2.0), (x + SIDE - 2.0, 2.0)], ink);
                 }
             }
@@ -539,9 +544,10 @@ impl Panel {
         mark.set_halign(gtk::Align::Center);
         mark.set_draw(|pen, width, height| {
             let (x, y) = (width / 2.0, height / 2.0);
-            pen.shape(&[(x - 8.0, y), (x, y - 8.0), (x + 8.0, y), (x, y + 8.0)], &pen.ink);
-            pen.block(0.0, y - 1.0, x - 18.0, 2.0);
-            pen.block(x + 18.0, y - 1.0, x - 18.0, 2.0);
+            pen.shape(&[(x - 8.0, y), (x, y - 8.0), (x + 8.0, y), (x, y + 8.0)], &pen.accent);
+            let line = if pen.rich { pen.muted } else { pen.ink };
+            pen.fill(0.0, y - 1.0, x - 18.0, 2.0, &line);
+            pen.fill(x + 18.0, y - 1.0, x - 18.0, 2.0, &line);
         });
         page.append(&mark);
         for (text, class) in [(title, "big"), (author, "dim"), (done, "done")] {

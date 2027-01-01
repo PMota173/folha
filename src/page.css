@@ -54,17 +54,20 @@ html:not([data-folha]) body { opacity: 0 !important; }
   writing-mode: horizontal-tb !important;
   color: inherit !important;
   background-color: transparent !important;
-  border-color: color-mix(in srgb, var(--fg) 45%, transparent) !important;
+  border-color: var(--border-subtle) !important;
   text-shadow: none !important;
   box-shadow: none !important;
 }
 
+h1, h2, h3, h4, h5, h6 { color: var(--bright) !important; }
+blockquote { border-left-color: var(--border) !important; }
+
 /* WebKit dims a selection that is fully opaque. */
-::selection { background-color: color-mix(in srgb, var(--fg) 99%, transparent) !important; color: var(--bg) !important; }
+::selection { background-color: color-mix(in srgb, var(--accent) 99%, transparent) !important; color: var(--on-accent) !important; }
 
-::highlight(folha) { background-color: color-mix(in srgb, var(--fg) 24%, transparent); }
+::highlight(folha) { background-color: var(--highlight); }
 
-a[href] { text-decoration: underline 1px !important; text-underline-offset: .2em !important; border-bottom: none !important; }
+a[href] { color: var(--link) !important; text-decoration: underline 1px !important; text-underline-offset: .2em !important; border-bottom: none !important; }
 
 pre, code, kbd, samp, tt,
 :is(pre, code, kbd, samp, tt) * { font-family: monospace !important; }
@@ -81,7 +84,7 @@ pre {
   hyphens: none !important;
   font-size: .8rem !important;
   line-height: 1.5 !important;
-  background-color: color-mix(in srgb, var(--fg) 8%, transparent) !important;
+  background-color: var(--surface-alt) !important;
 }
 
 /* The room left is for margins and a caption: a figure taller than the page gets cut in two. */

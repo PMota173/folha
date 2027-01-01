@@ -1,6 +1,6 @@
-//! Drawing with one ink on one paper: text, frames, and patterns of dots in place of grays.
+//! Drawing with the theme's colors: text, frames, and patterns of dots.
 
-use std::{cell::{Cell, RefCell}, collections::HashMap};
+use std::{cell::RefCell, collections::HashMap};
 
 use gtk4::{self as gtk, gdk, glib, graphene, gsk, pango, prelude::*, subclass::prelude::*};
 
@@ -38,19 +38,88 @@ pub enum Side {
     Right,
 }
 
-thread_local! {
-    static COLORS: Cell<[gdk::RGBA; 2]> = const { Cell::new([gdk::RGBA::WHITE, gdk::RGBA::BLACK]) };
-    static TILES: RefCell<HashMap<(Pattern, [u8; 6]), gdk::Texture>> = RefCell::default();
+#[derive(Clone)]
+struct Palette {
+    ink: gdk::RGBA,
+    paper: gdk::RGBA,
+    surface: gdk::RGBA,
+    surface_alt: gdk::RGBA,
+    bright: gdk::RGBA,
+    dim: gdk::RGBA,
+    muted: gdk::RGBA,
+    accent: gdk::RGBA,
+    accent_text: gdk::RGBA,
+    on_accent: gdk::RGBA,
+    selection: gdk::RGBA,
+    highlight: gdk::RGBA,
+    link: gdk::RGBA,
+    series: Vec<gdk::RGBA>,
+    rich: bool,
 }
 
-fn colors(theme: &Theme) -> [gdk::RGBA; 2] {
-    let color = |text: &str, other| gdk::RGBA::parse(text).unwrap_or(other);
-    [color(&theme.foreground, gdk::RGBA::BLACK), color(&theme.background, gdk::RGBA::WHITE)]
+impl Default for Palette {
+    fn default() -> Self {
+        Self::from_theme(&Theme::plain())
+    }
+}
+
+impl Palette {
+    fn from_theme(theme: &Theme) -> Self {
+        let color = |text: &str, other| gdk::RGBA::parse(text).unwrap_or(other);
+        let ink = color(&theme.foreground, gdk::RGBA::BLACK);
+        let paper = color(&theme.background, gdk::RGBA::WHITE);
+        Palette {
+            ink,
+            paper,
+            surface: color(&theme.surface, paper),
+            surface_alt: color(&theme.surface_alt, paper),
+            bright: color(&theme.bright, ink),
+            dim: color(&theme.dim, ink),
+            muted: color(&theme.muted, ink),
+            accent: color(&theme.accent, ink),
+            accent_text: color(&theme.accent_text, ink),
+            on_accent: color(&theme.on_accent, paper),
+            selection: color(&theme.selection, paper),
+            highlight: color(&theme.highlight, ink),
+            link: color(&theme.link, ink),
+            series: theme.palette.iter().filter_map(|c| gdk::RGBA::parse(c).ok()).collect(),
+            rich: theme.rich,
+        }
+    }
+
+    /// Colors for drawings that sit on an accent-filled focused row.
+    fn on_accent_surface(&self) -> Self {
+        let fg = self.on_accent;
+        let bg = self.accent;
+        let faint = |a: f32| gdk::RGBA::new(fg.red(), fg.green(), fg.blue(), a);
+        Palette {
+            ink: fg,
+            paper: bg,
+            surface: bg,
+            surface_alt: bg,
+            bright: fg,
+            dim: faint(0.8),
+            muted: faint(0.55),
+            accent: fg,
+            accent_text: fg,
+            on_accent: bg,
+            selection: bg,
+            highlight: fg,
+            link: fg,
+            series: vec![],
+            rich: false,
+        }
+    }
+}
+
+thread_local! {
+    static COLORS: RefCell<Palette> = RefCell::new(Palette::default());
+    static TILES: RefCell<HashMap<(Pattern, [u8; 6]), gdk::Texture>> = RefCell::default();
 }
 
 /// The colors every canvas draws with from now on.
 pub fn set_theme(theme: &Theme) {
-    COLORS.set(colors(theme));
+    COLORS.replace(Palette::from_theme(theme));
     TILES.take();
 }
 
@@ -58,34 +127,116 @@ fn bytes(color: gdk::RGBA) -> [u8; 3] {
     [color.red(), color.green(), color.blue()].map(|part| (part * 255.0).round() as u8)
 }
 
+pub fn mix(a: gdk::RGBA, b: gdk::RGBA, t: f32) -> gdk::RGBA {
+    gdk::RGBA::new(
+        a.red() + (b.red() - a.red()) * t,
+        a.green() + (b.green() - a.green()) * t,
+        a.blue() + (b.blue() - a.blue()) * t,
+        1.0,
+    )
+}
+
+pub fn alpha(c: gdk::RGBA, a: f32) -> gdk::RGBA {
+    gdk::RGBA::new(c.red(), c.green(), c.blue(), a)
+}
+
 pub struct Pen {
     pub snapshot: gtk::Snapshot,
     context: pango::Context,
     pub ink: gdk::RGBA,
     pub paper: gdk::RGBA,
+    pub surface: gdk::RGBA,
+    pub surface_alt: gdk::RGBA,
+    pub bright: gdk::RGBA,
+    pub dim: gdk::RGBA,
+    pub muted: gdk::RGBA,
+    pub accent: gdk::RGBA,
+    pub accent_text: gdk::RGBA,
+    pub on_accent: gdk::RGBA,
+    pub selection: gdk::RGBA,
+    pub highlight: gdk::RGBA,
+    pub link: gdk::RGBA,
+    pub series: Vec<gdk::RGBA>,
+    pub rich: bool,
     /// The desktop's text scaling.
     pub scale: f32,
 }
 
 impl Pen {
+    fn from_palette(snapshot: gtk::Snapshot, context: pango::Context, palette: Palette, scale: f32) -> Self {
+        Pen {
+            snapshot,
+            context,
+            ink: palette.ink,
+            paper: palette.paper,
+            surface: palette.surface,
+            surface_alt: palette.surface_alt,
+            bright: palette.bright,
+            dim: palette.dim,
+            muted: palette.muted,
+            accent: palette.accent,
+            accent_text: palette.accent_text,
+            on_accent: palette.on_accent,
+            selection: palette.selection,
+            highlight: palette.highlight,
+            link: palette.link,
+            series: palette.series,
+            rich: palette.rich,
+            scale,
+        }
+    }
+
     /// For a picture: sizes stay as they are, whatever the desktop's text scaling.
     pub fn for_picture(widget: &impl IsA<gtk::Widget>, theme: &Theme) -> Self {
-        let [ink, paper] = colors(theme);
-        Pen { snapshot: gtk::Snapshot::new(), context: widget.create_pango_context(), ink, paper, scale: 1.0 }
+        Self::from_palette(gtk::Snapshot::new(), widget.create_pango_context(), Palette::from_theme(theme), 1.0)
     }
 
     pub fn inverted(&self) -> Self {
-        Pen { snapshot: self.snapshot.clone(), context: self.context.clone(), ink: self.paper, paper: self.ink, scale: self.scale }
+        let (ink, paper) = if self.rich { (self.on_accent, self.accent) } else { (self.paper, self.ink) };
+        Pen {
+            snapshot: self.snapshot.clone(),
+            context: self.context.clone(),
+            ink,
+            paper,
+            surface: paper,
+            surface_alt: paper,
+            bright: ink,
+            dim: alpha(ink, 0.8),
+            muted: alpha(ink, 0.55),
+            accent: ink,
+            accent_text: ink,
+            on_accent: paper,
+            selection: paper,
+            highlight: ink,
+            link: ink,
+            series: vec![],
+            rich: false,
+            scale: self.scale,
+        }
     }
 
-    /// The same pen with another theme's ink and paper.
+    /// The same pen with another theme's colors.
     pub fn wearing(&self, theme: &Theme) -> Self {
-        let [ink, paper] = colors(theme);
-        Pen { snapshot: self.snapshot.clone(), context: self.context.clone(), ink, paper, scale: self.scale }
+        Self::from_palette(self.snapshot.clone(), self.context.clone(), Palette::from_theme(theme), self.scale)
     }
 
     pub fn faint(&self, strength: f32) -> gdk::RGBA {
         gdk::RGBA::new(self.ink.red(), self.ink.green(), self.ink.blue(), strength)
+    }
+
+    /// Secondary text color: the theme's dim tone when rich, or faded ink otherwise.
+    pub fn secondary(&self, strength: f32) -> gdk::RGBA {
+        if self.rich { self.dim } else { self.faint(strength) }
+    }
+
+    /// Quiet chrome color: the theme's muted tone when rich, or faded ink otherwise.
+    pub fn subtle(&self, strength: f32) -> gdk::RGBA {
+        if self.rich { self.muted } else { self.faint(strength) }
+    }
+
+    /// A distinct color from the theme's palette, or ink for two-color themes.
+    pub fn series_color(&self, index: usize) -> gdk::RGBA {
+        if self.series.is_empty() { self.ink } else { self.series[index % self.series.len()] }
     }
 
     pub fn fill(&self, x: f32, y: f32, width: f32, height: f32, color: &gdk::RGBA) {
@@ -97,18 +248,27 @@ impl Pen {
     }
 
     pub fn frame(&self, x: f32, y: f32, width: f32, height: f32, line: f32) {
-        self.block(x, y, width, line);
-        self.block(x, y + height - line, width, line);
-        self.block(x, y, line, height);
-        self.block(x + width - line, y, line, height);
+        self.frame_in(x, y, width, height, line, &self.ink);
+    }
+
+    pub fn frame_in(&self, x: f32, y: f32, width: f32, height: f32, line: f32, color: &gdk::RGBA) {
+        self.fill(x, y, width, line, color);
+        self.fill(x, y + height - line, width, line, color);
+        self.fill(x, y, line, height, color);
+        self.fill(x + width - line, y, line, height, color);
     }
 
     pub fn pattern(&self, pattern: Pattern, x: f32, y: f32, width: f32, height: f32) {
+        self.pattern_in(pattern, x, y, width, height, self.ink, self.paper);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn pattern_in(&self, pattern: Pattern, x: f32, y: f32, width: f32, height: f32, fg: gdk::RGBA, bg: gdk::RGBA) {
         if width < 1.0 || height < 1.0 {
             return;
         }
         let (side, lit) = pattern.tile();
-        let (ink, paper) = (bytes(self.ink), bytes(self.paper));
+        let (ink, paper) = (bytes(fg), bytes(bg));
         let key = (pattern, [ink[0], ink[1], ink[2], paper[0], paper[1], paper[2]]);
         let tile = TILES.with_borrow_mut(|tiles| {
             let draw = || {
@@ -132,12 +292,16 @@ impl Pen {
     }
 
     pub fn line(&self, points: &[(f32, f32)], width: f32) {
-        self.snapshot.append_stroke(&path(points).to_path(), &gsk::Stroke::new(width), &self.ink);
+        self.line_in(points, width, &self.ink);
+    }
+
+    pub fn line_in(&self, points: &[(f32, f32)], width: f32, color: &gdk::RGBA) {
+        self.snapshot.append_stroke(&path(points).to_path(), &gsk::Stroke::new(width), color);
     }
 
     /// Dots from side to side.
     pub fn dotted(&self, x: f32, y: f32, width: f32) {
-        let color = self.faint(0.35);
+        let color = if self.rich { alpha(self.muted, 0.55) } else { self.faint(0.35) };
         (0..(width / 6.0) as usize).for_each(|i| self.fill(x + 6.0 * i as f32, y, 2.0, 1.0, &color));
     }
 
@@ -164,10 +328,14 @@ impl Pen {
 
     /// From the top down, with the top of the letters to the right.
     pub fn put_down(&self, layout: &pango::Layout, x: f32, y: f32) {
+        self.put_down_in(layout, x, y, &self.ink);
+    }
+
+    pub fn put_down_in(&self, layout: &pango::Layout, x: f32, y: f32, color: &gdk::RGBA) {
         self.snapshot.save();
         self.snapshot.translate(&graphene::Point::new(x, y));
         self.snapshot.rotate(90.0);
-        self.snapshot.append_layout(layout, &self.ink);
+        self.snapshot.append_layout(layout, color);
         self.snapshot.restore();
     }
 
@@ -196,12 +364,17 @@ impl Pen {
 
     #[allow(clippy::too_many_arguments)]
     pub fn paragraph(&self, text: &str, x: f32, y: f32, width: f32, lines: i32, size: f32, bold: bool) {
+        self.paragraph_in(text, x, y, width, lines, size, bold, &self.ink);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn paragraph_in(&self, text: &str, x: f32, y: f32, width: f32, lines: i32, size: f32, bold: bool, color: &gdk::RGBA) {
         let layout = self.layout(text, size, bold);
         layout.set_width((width.max(1.0) * pango::SCALE as f32) as i32);
         layout.set_wrap(pango::WrapMode::WordChar);
         layout.set_height(-lines);
         layout.set_ellipsize(pango::EllipsizeMode::End);
-        self.put(&layout, x, y, &self.ink);
+        self.put(&layout, x, y, color);
     }
 }
 
@@ -237,17 +410,18 @@ mod imp {
     impl WidgetImpl for Canvas {
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             let widget = self.obj();
-            let [ink, paper] = COLORS.get();
-            // On a selected row the letters are paper, and so is the drawing.
-            let (ink, paper) = if widget.color() == paper { (paper, ink) } else { (ink, paper) };
+            let palette = COLORS.with_borrow(Clone::clone);
+            // On a selected row the letters are on-accent, and so is the drawing.
+            let focused = (widget.color() == palette.on_accent && palette.on_accent != palette.ink)
+                || widget.ancestor(gtk::ListBoxRow::static_type()).is_some_and(|row| row.is_focus());
+            let palette = if focused { palette.on_accent_surface() } else { palette };
             let dpi = widget.settings().gtk_xft_dpi();
-            let pen = Pen {
-                snapshot: snapshot.clone(),
-                context: widget.create_pango_context(),
-                ink,
-                paper,
-                scale: if dpi > 0 { dpi as f32 / 1024.0 / 96.0 } else { 1.0 },
-            };
+            let pen = Pen::from_palette(
+                snapshot.clone(),
+                widget.create_pango_context(),
+                palette,
+                if dpi > 0 { dpi as f32 / 1024.0 / 96.0 } else { 1.0 },
+            );
             if let Some(draw) = &*self.draw.borrow() {
                 draw(&pen, widget.width() as f32, widget.height() as f32);
             }

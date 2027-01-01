@@ -8,7 +8,7 @@ use crate::{
     lang::tr,
     panel::{clickable, foot, header, hint},
     epub::Part,
-    pen::{Canvas, Pattern, Pen, Side},
+    pen::{self, Canvas, Pattern, Pen, Side},
     poster::{days_in, plural},
     report,
     stats::{self, Period, Reading, Totals, duration},
@@ -110,12 +110,12 @@ fn habit(totals: &Totals) -> String {
 fn draw(pen: &Pen, width: f32, height: f32, facts: &Facts, piece: usize) {
     let totals = &facts.totals;
     let k = pen.scale;
-    let faint = pen.faint(0.68);
+    let faint = pen.secondary(0.68);
     let big = (height * 0.17).clamp(56.0, 132.0);
     let line = 21.0 * k;
     // Where the numbers stand, whatever the font.
     let stands = big * 0.88;
-    pen.text(&duration(totals.seconds), -big * 0.05, stands - pen.stands(big / k, true), big / k, true, Side::Left);
+    pen.write(&duration(totals.seconds), -big * 0.05, stands - pen.stands(big / k, true), big / k, true, Side::Left, &pen.bright);
     let under = big * 1.08;
     pen.write(&habit(totals), 0.0, under, 18.0, false, Side::Left, &faint);
     let sessions = plural(totals.sessions, tr("session"), tr("sessions")).unwrap_or_default();
@@ -124,7 +124,7 @@ fn draw(pen: &Pen, width: f32, height: f32, facts: &Facts, piece: usize) {
 
     if width > 720.0 {
         let pace = totals.pace.map_or_else(|| tr("pace: not known yet").into(), |pace| t!("{} words per minute", pace.round()));
-        pen.text(&pace, width, big * 0.1, 18.0, true, Side::Right);
+        pen.write(&pace, width, big * 0.1, 18.0, true, Side::Right, &pen.accent_text);
         let read = t!("{} words, {}", report::thousands(totals.words), plural(totals.pages, tr("page"), tr("pages")).unwrap_or_default());
         pen.write(&read, width, under + line + 4.0, 15.0, false, Side::Right, &faint);
         if facts.paces.len() > 2 {
@@ -135,8 +135,8 @@ fn draw(pen: &Pen, width: f32, height: f32, facts: &Facts, piece: usize) {
             let points: Vec<_> = facts.paces.iter().enumerate().map(|(i, pace)| {
                 (from + step * i as f32, top + tall * (1.0 - ((pace - low) / (high - low).max(1.0)) as f32))
             }).collect();
-            pen.line(&points, 2.0);
-            points.last().inspect(|(x, y)| pen.block(x - 4.0, y - 4.0, 8.0, 8.0));
+            pen.line_in(&points, 2.0, &pen.link);
+            points.last().inspect(|(x, y)| pen.fill(x - 4.0, y - 4.0, 8.0, 8.0, &pen.accent));
         }
     }
 
@@ -156,11 +156,12 @@ fn draw(pen: &Pen, width: f32, height: f32, facts: &Facts, piece: usize) {
     let step = (width - left) / facts.days.max(1) as f32;
     let gap = if step > 12.0 { step * 0.2 } else { 0.0 };
     if let Some(today) = facts.today.filter(|_| step > 12.0) {
-        pen.fill(left + step * today as f32 + gap / 2.0, top, step - gap, tall, &pen.faint(0.07));
+        let tint = if pen.rich { pen::alpha(pen.selection, 0.72) } else { pen.faint(0.07) };
+        pen.fill(left + step * today as f32 + gap / 2.0, top, step - gap, tall, &tint);
     }
     for (day, hour, hours) in &facts.sessions {
         let (from, to) = (y(*hour), y((hour + hours).min(24.0)));
-        pen.block(left + step * *day as f32 + gap / 2.0, from, (step - gap).max(3.0), (to - from).max(3.0));
+        pen.fill(left + step * *day as f32 + gap / 2.0, from, (step - gap).max(3.0), (to - from).max(3.0), &pen.accent);
     }
     let mut free = left;
     for (name, day) in &facts.marks {
@@ -171,29 +172,31 @@ fn draw(pen: &Pen, width: f32, height: f32, facts: &Facts, piece: usize) {
         let wide = layout.pixel_size().0 as f32;
         let at = if single { x - wide / 2.0 } else { x };
         if at >= free || is_today {
-            pen.put(&layout, at, bottom + 10.0, if is_today { &pen.ink } else { &faint });
+            pen.put(&layout, at, bottom + 10.0, if is_today { &pen.accent_text } else { &faint });
             free = at + wide + 5.0;
         }
         if is_today {
-            pen.block(at, bottom + 10.0 + 18.0 * k, wide, 2.0);
+            pen.fill(at, bottom + 10.0 + 18.0 * k, wide, 2.0, &pen.accent);
         }
     }
 
     if facts.pieces.is_empty() {
         return;
     }
-    pen.text(if facts.of_book { tr("Time per chapter") } else { tr("Where the time went") }, 0.0, caption, 15.0, true, Side::Left);
+    pen.write(if facts.of_book { tr("Time per chapter") } else { tr("Where the time went") }, 0.0, caption, 15.0, true, Side::Left, &pen.bright);
     let coats = [None, Some(Pattern::Hatch), Some(Pattern::Columns), Some(Pattern::Gray), Some(Pattern::Dots), Some(Pattern::Lines), Some(Pattern::Fine)];
     let places = places(&facts.pieces, width);
     for (i, (from, to)) in places.iter().copied().enumerate() {
         let wide = to - from;
+        let color = pen.series_color(i);
+        let tint = if pen.rich { pen::mix(pen.surface, color, 0.24) } else { pen.paper };
         match coats[i % coats.len()] {
-            Some(coat) => pen.pattern(coat, from, strip, wide, 30.0),
-            None => pen.block(from, strip, wide, 30.0),
+            Some(coat) => pen.pattern_in(coat, from, strip, wide, 30.0, color, tint),
+            None => pen.fill(from, strip, wide, 30.0, &color),
         }
-        pen.frame(from, strip, wide, 30.0, 1.0);
+        pen.frame_in(from, strip, wide, 30.0, 1.0, &color);
         if i == piece {
-            pen.block(from, strip + 34.0, wide, 3.0);
+            pen.fill(from, strip + 34.0, wide, 3.0, &color);
         }
     }
     // The chosen one has its name in full, over any other in the way.
@@ -207,7 +210,7 @@ fn draw(pen: &Pen, width: f32, height: f32, facts: &Facts, piece: usize) {
     });
     for (i, (from, to)) in places.iter().enumerate() {
         let (name, seconds, _) = &facts.pieces[i];
-        let (x, wide, ink) = if i == piece { (taken.0, width, &pen.ink) } else { (*from, to - from - 8.0, &faint) };
+        let (x, wide, ink) = if i == piece { (taken.0, width, &pen.bright) } else { (*from, to - from - 8.0, &faint) };
         if i != piece && (wide < 52.0 || (x < taken.1 + 10.0 && x + wide.min(long(i)) > taken.0 - 10.0)) {
             continue;
         }
@@ -239,6 +242,8 @@ impl Time {
         let widget = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical).css_classes(["screen", "panel"]).visible(false).build();
         let (top, name, tabs) = header("");
+        tabs.remove_css_class("dim");
+        tabs.add_css_class("tabs");
         tabs.set_use_markup(true);
         clickable(&tabs);
         let canvas = Canvas::new(-1, 420);
@@ -255,8 +260,8 @@ impl Time {
             let Some(time) = weak.upgrade() else { return };
             let facts = time.facts.borrow();
             if facts.totals.pages == 0 {
-                pen.text(tr("Nothing read here"), 0.0, height * 0.3, 40.0, true, Side::Left);
-                pen.write(tr("the clock starts by itself when you open a book"), 0.0, height * 0.3 + 60.0 * pen.scale, 17.0, false, Side::Left, &pen.faint(0.68));
+                pen.write(tr("Nothing read here"), 0.0, height * 0.3, 40.0, true, Side::Left, &pen.bright);
+                pen.write(tr("the clock starts by itself when you open a book"), 0.0, height * 0.3 + 60.0 * pen.scale, 17.0, false, Side::Left, &pen.secondary(0.68));
                 return;
             }
             draw(pen, width, height, &facts, time.piece.get());

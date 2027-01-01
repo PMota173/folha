@@ -1,4 +1,4 @@
-/* One ink on one paper, like a typed page. The strength of the ink is the only variation. */
+/* One ink on one paper in fixed themes, and the full Omarchy palette when following it. */
 
 window {
   background: var(--bg); color: var(--fg); backdrop-filter: none;
@@ -8,94 +8,107 @@ window {
 button, list, row { all: unset; }
 /* The keys at the foot of every screen, and the options of the settings. */
 link { color: inherit; text-decoration: none; }
+.status link, .hint link, .bar link, .keys link, .strip link, .float link { color: var(--accent-text); }
+.text link { color: var(--dim); }
+row:focus link, row:focus .text link { color: inherit; }
 .press:hover { text-decoration: underline; }
 /* Only where the desktop doesn't draw the title bar, like GNOME. */
 headerbar { background: var(--bg); color: var(--fg); box-shadow: none; border: none; min-height: 34px; }
-headerbar .title { opacity: .65; }
+headerbar .title { color: var(--dim); }
 windowcontrols button { min-width: 26px; min-height: 26px; }
-windowcontrols button:hover { background: var(--fg); color: var(--bg); }
+windowcontrols button:hover { background: var(--accent); color: var(--on-accent); }
 .keys { padding-top: 12px; }
 
 .screen { padding: 26px 44px 0; }
 .panel, .sheet { background: var(--bg); }
-.dim { opacity: .65; }
-row:focus .dim, button:focus .dim { opacity: 1; }
+.dim { color: var(--dim); }
+row:focus .dim, button:focus .dim { color: inherit; opacity: .88; }
 .title { font-weight: bold; }
 .empty { padding: 24px 12px; }
 
 .header { padding: 4px 0 14px; }
-.header .name { font-weight: bold; font-size: 1.9em; }
-.status { padding: 8px 16px; }
+.header .name { font-weight: bold; font-size: 1.9em; color: var(--bright); }
+.header .tabs { color: var(--accent-text); }
+.header .tabs link { color: var(--dim); }
+.header .tabs link:hover { color: var(--accent-text); }
+.status { padding: 8px 16px; color: var(--accent-text); }
 .screen > .status, .sheet > .status { padding: 12px 0 16px; }
 .reading { padding: 8px 24px 14px; }
-.float { background: var(--bg); border: 2px solid var(--fg); padding: 9px 14px 7px; margin-right: 14px; box-shadow: 6px 6px 0 color-mix(in srgb, var(--fg) 45%, transparent); }
+.reading .title { color: var(--bright); }
+.float { background: var(--surface); border: 2px solid var(--border); padding: 9px 14px 7px; margin-right: 14px; box-shadow: 6px 6px 0 var(--shadow); color: var(--accent-text); }
 
 progressbar, progressbar trough, progressbar progress { all: unset; min-height: 7px; min-width: 0; }
-progressbar trough { background: repeating-linear-gradient(to right, color-mix(in srgb, var(--fg) 20%, transparent) 0 4px, transparent 4px 6px); }
-progressbar progress { background: repeating-linear-gradient(to right, var(--fg) 0 4px, transparent 4px 6px); }
+progressbar trough { background: repeating-linear-gradient(to right, color-mix(in srgb, var(--muted) 45%, transparent) 0 4px, transparent 4px 6px); }
+progressbar progress { background: repeating-linear-gradient(to right, var(--accent) 0 4px, transparent 4px 6px); }
 
-row { padding: 10px 12px; border-bottom: 1px dotted color-mix(in srgb, var(--fg) 45%, transparent); }
-row:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
-row:focus { background: var(--fg); color: var(--bg); }
+row { padding: 10px 12px; border-bottom: 1px dotted var(--border-subtle); }
+row:hover { background: var(--selection); }
+row:focus { background: var(--accent); color: var(--on-accent); }
 
 /* The leader already takes the eye across. */
 row.led { border-bottom: none; padding: 8px 12px; }
 
-.section { font-weight: bold; padding: 18px 12px 6px; }
+.section { font-weight: bold; padding: 18px 12px 6px; color: var(--bright); }
 /* The board the books under it stand on. */
-.shelf { font-weight: bold; font-size: 1.35em; padding: 6px 0 5px; margin: 24px 12px 6px; border-bottom: 2px solid var(--fg); }
+.shelf { font-weight: bold; font-size: 1.35em; padding: 6px 0 5px; margin: 24px 12px 6px; color: var(--accent-text); border-bottom: 2px solid var(--border); }
 
 /* A passage is read, not scanned: room around it, and the note in its margin. */
 row.passage { padding: 14px 16px 14px 4px; border-bottom: none; }
 .words { line-height: 1.3; }
-.source { font-size: .87em; padding-top: 6px; opacity: .65; }
-row:focus .source { opacity: .85; }
-.margin { font-style: italic; line-height: 1.25; padding: 0 0 0 14px; border-left: 2px solid currentColor; }
+.source { font-size: .87em; padding-top: 6px; color: var(--dim); }
+row:focus .source { color: inherit; opacity: .85; }
+.margin { font-style: italic; line-height: 1.25; padding: 0 0 0 14px; color: var(--dim); border-left: 2px solid var(--border); }
+row:focus .margin { color: inherit; border-left-color: currentColor; }
 .book { padding: 22px 0 10px; }
+.book .side { color: var(--bright); }
 
 .note { line-height: 1.3; padding: 0 0 0 12px; }
 
 /* Not `end`: GTK gives that name to the side of the title bar with the close button. */
 .finished { padding: 48px 0; }
 .finished .big { padding: 26px 0 6px; }
-.finished .done { padding: 18px 0 0; }
+.finished .done { padding: 18px 0 0; color: var(--accent-text); }
 
-.notice { background: var(--fg); color: var(--bg); font-weight: bold; padding: 10px 18px 8px; margin: 0 24px 56px; }
+.notice { background: var(--accent); color: var(--on-accent); font-weight: bold; padding: 10px 18px 8px; margin: 0 24px 56px; }
 
 /* The page behind stays in sight, but faded. */
 .veil { background: color-mix(in srgb, var(--bg) 72%, transparent); }
-.confirm { background: var(--bg); border: 2px solid var(--fg); padding: 24px 28px 4px; margin: 24px; box-shadow: 8px 8px 0 color-mix(in srgb, var(--fg) 45%, transparent); }
-.confirm > .title { font-size: 1.35em; }
-.lost { line-height: 1.3; margin: 16px 0 4px; padding: 0 0 0 14px; border-left: 2px solid currentColor; }
+.confirm { background: var(--surface); border: 2px solid var(--border); padding: 24px 28px 4px; margin: 24px; box-shadow: 8px 8px 0 var(--shadow); }
+.confirm > .title { font-size: 1.35em; color: var(--bright); }
+.lost { line-height: 1.3; margin: 16px 0 4px; padding: 0 0 0 14px; border-left: 2px solid var(--border); }
 .confirm > .dim { padding: 10px 0 0; }
 .confirm > .status { padding: 8px 0 14px; }
 .choices { padding: 22px 0 8px; }
-.choice { border: 1px solid var(--fg); padding: 9px 18px 7px; font-weight: bold; }
-.choice:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
-.choice:focus { background: var(--fg); color: var(--bg); }
+.choice { background: var(--bg); border: 1px solid var(--frame); padding: 9px 18px 7px; font-weight: bold; }
+.choice:hover { background: var(--selection); border-color: var(--accent); }
+.choice:focus { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 
-.sheet { border-top: 2px solid var(--fg); padding: 16px 40px 0; }
+.sheet { background: var(--surface); border-top: 2px solid var(--border); padding: 16px 40px 0; }
 
 entry {
-  background: none; color: inherit; box-shadow: none; outline: none; padding: 6px 12px;
-  border: 1px solid color-mix(in srgb, var(--fg) 40%, transparent); border-radius: 0;
+  background: var(--surface); color: inherit; box-shadow: none; outline: none; padding: 6px 12px;
+  border: 1px solid var(--border-subtle); border-radius: 0;
 }
-entry:focus-within { border-color: var(--fg); }
-entry selection { background: var(--fg); color: var(--bg); }
+entry:focus-within { border-color: var(--border); }
+entry selection { background: var(--accent); color: var(--on-accent); }
 .screen > entry { margin-bottom: 8px; }
 
-textview { background: none; color: inherit; font: inherit; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--fg) 40%, transparent); }
-textview text { background: none; color: inherit; caret-color: var(--fg); }
-textview text selection { background: var(--fg); color: var(--bg); }
-textview:focus-within { border-color: var(--fg); }
-.field { padding: 16px 12px 6px; }
-.recall { padding: 0 0 0 14px; margin: 6px 12px 12px; border-left: 2px solid currentColor; line-height: 1.3; }
+textview { background: var(--surface); color: inherit; font: inherit; padding: 8px 12px; border: 1px solid var(--border-subtle); }
+textview text { background: none; color: inherit; caret-color: var(--accent); }
+textview text selection { background: var(--accent); color: var(--on-accent); }
+textview:focus-within { border-color: var(--border); }
+.field { padding: 16px 12px 6px; color: var(--accent-text); font-weight: bold; }
+.recall { padding: 0 0 0 14px; margin: 6px 12px 12px; border-left: 2px solid var(--border); line-height: 1.3; }
 .answer { line-height: 1.35; }
 
 .groups { padding-top: 8px; }
 .groups > label { padding: 8px 0; }
-.strip { padding: 0 12px 12px; }
-.about-it { font-size: .9em; line-height: 1.25; padding-top: 4px; }
+.groups > .title { color: var(--accent-text); }
+.groups > .press { color: var(--dim); }
+.groups > .press:hover { color: var(--fg); }
+.strip { padding: 0 12px 12px; color: var(--dim); }
+.about-it { font-size: .9em; line-height: 1.25; padding-top: 4px; color: var(--dim); }
+row:focus .about-it { color: inherit; opacity: .9; }
 
 .themes { padding: 26px 0 0; }
 .themes > .header { padding: 4px 44px 14px; }
@@ -107,7 +120,7 @@ textview:focus-within { border-color: var(--fg); }
 .poster + .status { padding: 8px 44px 16px; }
 
 .home .top { padding: 26px 44px 6px; }
-.home .top .name { font-weight: bold; font-size: 1.35em; }
+.home .top .name { font-weight: bold; font-size: 1.35em; color: var(--accent-text); }
 .volumes { padding: 0 44px; }
 .volume { margin-right: 4px; }
 /* `fall` is in theme.rs. */
@@ -127,32 +140,35 @@ textview:focus-within { border-color: var(--fg); }
 .holder { margin-left: 36px; }
 
 .about { padding: 16px 44px 0; }
-.big { font-weight: bold; font-size: 1.9em; }
-.side { font-weight: bold; font-size: 1.35em; }
+.big { font-weight: bold; font-size: 1.9em; color: var(--bright); }
+.side { font-weight: bold; font-size: 1.35em; color: var(--accent-text); }
 .second { padding: 2px 0 12px; }
 .quote { font-size: 1.1em; }
 
 .drawers { padding: 12px 44px 0; }
-.drawer { border: 2px solid var(--fg); padding: 9px; }
+.drawer { background: var(--surface); border: 2px solid var(--frame); padding: 9px; }
 .narrow .drawer { padding: 7px; }
 .narrow .tag { padding: 8px 6px 6px; }
 .narrow .big { font-size: 1.55em; }
 .narrow .side { font-size: 1.15em; }
-.tag { border: 1px solid var(--fg); padding: 8px 8px 6px; }
-.tag .title { font-size: .94em; }
+.tag { background: var(--bg); border: 1px solid var(--frame); padding: 8px 8px 6px; }
+.tag .title { font-size: .94em; color: var(--bright); }
+.tag .key { font-weight: bold; font-size: .94em; color: var(--accent-text); }
 .tag .dim { font-size: .87em; }
-.knob { min-width: 50px; min-height: 17px; margin-top: 11px; background: var(--fg); border-radius: 3px 3px 25px 25px; }
-.drawer:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
-.drawer:focus { background: var(--fg); color: var(--bg); box-shadow: 6px 6px 0 color-mix(in srgb, var(--fg) 45%, transparent); }
-.drawer:focus .tag { border-color: var(--bg); }
-.drawer:focus .knob { background: var(--bg); }
-.hint { padding: 12px 44px 14px; }
+.knob { min-width: 50px; min-height: 17px; margin-top: 11px; background: var(--frame); border-radius: 3px 3px 25px 25px; }
+.drawer:hover { background: var(--selection); border-color: var(--accent); }
+.drawer:hover .knob { background: var(--accent); }
+.drawer:focus { background: var(--accent); color: var(--on-accent); border-color: var(--accent); box-shadow: 6px 6px 0 var(--shadow); }
+.drawer:focus .tag { background: transparent; border-color: var(--on-accent); }
+.drawer:focus .tag .title, .drawer:focus .tag .key { color: var(--on-accent); }
+.drawer:focus .knob { background: var(--on-accent); }
+.hint { padding: 12px 44px 14px; color: var(--accent-text); }
 .low .drawers { padding-bottom: 8px; }
 
 .card { padding: 6px 0 0 44px; }
-.card .name { font-weight: bold; font-size: 1.35em; padding: 18px 0 2px; }
-.card .done { padding: 0 0 14px; }
+.card .name { font-weight: bold; font-size: 1.35em; padding: 18px 0 2px; color: var(--bright); }
+.card .done { padding: 0 0 14px; color: var(--accent-text); }
 
-.cap { border: 1px solid var(--fg); border-bottom-width: 3px; border-radius: 3px; min-width: 14px; padding: 2px 6px 0; font-weight: bold; }
+.cap { background: var(--surface); color: var(--accent-text); border: 1px solid var(--border); border-bottom-width: 3px; border-radius: 3px; min-width: 14px; padding: 2px 6px 0; font-weight: bold; }
 flowbox, flowboxchild { all: unset; }
 flowbox .section { padding: 14px 0 8px; }
