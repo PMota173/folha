@@ -82,7 +82,7 @@ curl -LO https://github.com/PMota173/folha/releases/latest/download/folha-x86_64
 sudo pacman -U folha-x86_64.pkg.tar.zst
 ```
 
-It doesn't update by itself: to update, download the new file and install it again. If you had built folha from the source, delete `~/.local/bin/folha` and `~/.local/share/applications/io.github.pmota173.folha.desktop`, or the old one keeps opening.
+It doesn't update by itself: to update, download the new file and install it again. If you had built folha from the source, delete `~/.local/bin/folha` and `~/.local/share/applications/io.github.pmota173.folha.desktop`, or the old one keeps opening. On Omarchy, also delete `~/.config/omarchy/icons/{papercraft,arcade}/io.github.pmota173.folha.svg.tpl` and `~/.local/share/icons/hicolor/192x192/apps/io.github.pmota173.folha.png`.
 
 ### Flatpak
 
